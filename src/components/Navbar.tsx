@@ -11,6 +11,7 @@ interface NavbarProps {
   onNavigate: (page: ActivePage) => void;
   onScrollToCatalog: () => void;
   onOpenSizeGuide: () => void;
+  onSelectProductById?: (productId: string) => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -18,6 +19,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onNavigate,
   onScrollToCatalog,
   onOpenSizeGuide,
+  onSelectProductById,
 }) => {
   const {
     settings,
@@ -194,7 +196,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     >
                       <div className="px-4 py-3 border-b border-[#1D3A72]/15 dark:border-[#E6C08A]/15 flex items-center justify-between gap-2">
                         <span className="font-display text-sm font-bold text-[#0F172A] dark:text-zinc-100">
-                          إشعارات الطلبات
+                          الإشعارات والتنبيهات
                         </span>
                         {unreadNotificationsCount > 0 && (
                           <button
@@ -221,7 +223,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                               onClick={() => {
                                 if (!ntf.read) void markNotificationAsRead(ntf.id);
                                 setNotifOpen(false);
-                                if (ntf.type === 'order_status') {
+                                if (ntf.type === 'price_drop' && ntf.orderId && onSelectProductById) {
+                                  onSelectProductById(ntf.orderId);
+                                } else if (ntf.type === 'order_status') {
                                   onNavigate('account');
                                 }
                               }}

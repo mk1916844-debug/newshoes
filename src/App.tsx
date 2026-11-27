@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AccountOrdersView } from './components/AccountOrdersView';
 import { AdminDashboard } from './components/AdminDashboard';
@@ -11,8 +11,11 @@ import { FlyToCartOverlay } from './components/FlyToCartOverlay';
 import { HeroSection } from './components/HeroSection';
 import { Navbar, type ActivePage } from './components/Navbar';
 import { ProductCatalog } from './components/ProductCatalog';
+import { ProductCompareModal, ProductCompareTray } from './components/ProductCompareModal';
 import { ProductDetailView } from './components/ProductDetailView';
+import { ProductQuickViewModal } from './components/ProductQuickViewModal';
 import { QuickHelpFab } from './components/QuickHelpFab';
+import { RecentlyViewedSection } from './components/RecentlyViewedSection';
 import { SizeGuideModal } from './components/SizeGuideModal';
 import { StoreFooter } from './components/StoreFooter';
 import { StoreSearchBar } from './components/StoreSearchBar';
@@ -20,8 +23,11 @@ import { ToastContainer } from './components/ToastContainer';
 import { StoreProvider, useStore } from './context/StoreContext';
 import type { Coupon, Product, ShoeCategory } from './types/store';
 
+const RECENTLY_VIEWED_KEY = 'new_shoes_recently_viewed';
+const MAX_COMPARE_ITEMS = 3;
+
 const StorefrontShell: React.FC = () => {
-  const { products, settings } = useStore();
+  const { products, settings, showToast } = useStore();
   const [activePage, setActivePage] = useState<ActivePage>(() => {
     const params = new URLSearchParams(window.location.search);
     return window.location.hash === '#admin' || params.get('admin') === '1' ? 'admin' : 'store';
@@ -31,6 +37,92 @@ const StorefrontShell: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
+  const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareModalOpen, setCompareModalOpen] = useState(false);
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(RECENTLY_VIEWED_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((id): id is string => typeof id === 'string').slice(0, 8);
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(RECENTLY_VIEWED_KEY, JSON.stringify(recentlyViewedIds));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [recentlyViewedIds]);
+
+  const recordRecentlyViewed = useCallback((productId: string) => {
+    setRecentlyViewedIds((prev) => [productId, ...prev.filter((id) => id !== productId)].slice(0, 8));
+  }, []);
+
+  const recentlyViewedProducts = useMemo(
+    () =>
+      recentlyViewedIds
+        .map((id) => products.find((p) => p.id === id))
+        .filter((p): p is Product => Boolean(p)),
+    [recentlyViewedIds, products]
+  );
+
+  const comparedProducts = useMemo(
+    () =>
+      compareIds
+        .map((id) => products.find((p) => p.id === id))
+        .filter((p): p is Product => Boolean(p)),
+    [compareIds, products]
+  );
+
+  const handleToggleCompare = useCallback(
+    (product: Product) => {
+      setCompareIds((prev) => {
+        if (prev.includes(product.id)) {
+          const next = prev.filter((id) => id !== product.id);
+          if (next.length < 2) setCompareModalOpen(false);
+          showToast(`تمت إزالة «${product.name}» من المقارنة`, 'info');
+          return next;
+        }
+        if (prev.length >= MAX_COMPARE_ITEMS) {
+          showToast(`يمكنك مقارنة حتى ${MAX_COMPARE_ITEMS} أحذية في نفس الوقت`, 'info');
+          return prev;
+        }
+        const next = [...prev, product.id];
+        showToast(
+          next.length >= 2
+            ? `تمت إضافة «${product.name}» — اضغط «قارن الآن» بالأسفل`
+            : `تمت إضافة «${product.name}» للمقارنة — اختر حذاءً ثانياً`
+        );
+        return next;
+      });
+    },
+    [showToast]
+  );
+
+  const handleRemoveCompare = useCallback((productId: string) => {
+    setCompareIds((prev) => {
+      const next = prev.filter((id) => id !== productId);
+      if (next.length < 2) setCompareModalOpen(false);
+      return next;
+    });
+  }, []);
+
+  const handleQuickView = useCallback(
+    (product: Product) => {
+      recordRecentlyViewed(product.id);
+      setQuickViewProduct(product);
+    },
+    [recordRecentlyViewed]
+  );
 
   useEffect(() => {
     document.title = `${settings.storeName || 'New Shoes'} | متجر الأحذية العصرية`;
@@ -63,6 +155,7 @@ const StorefrontShell: React.FC = () => {
     : null;
 
   const handleSelectProduct = (product: Product, scrollToReviews = false) => {
+    recordRecentlyViewed(product.id);
     setSelectedProductId(product.id);
     setActivePage('product');
     if (scrollToReviews) {
@@ -118,6 +211,14 @@ const StorefrontShell: React.FC = () => {
         onNavigate={handleNavigate}
         onScrollToCatalog={scrollToCatalog}
         onOpenSizeGuide={() => setSizeGuideOpen(true)}
+        onSelectProductById={(productId) => {
+          const found = products.find((p) => p.id === productId);
+          if (found) {
+            handleSelectProduct(found);
+          } else {
+            handleNavigate('account');
+          }
+        }}
       />
 
       <main className="flex-1">
@@ -147,10 +248,21 @@ const StorefrontShell: React.FC = () => {
                 />
                 <ProductCatalog
                   onSelectProduct={handleSelectProduct}
+                  onQuickView={handleQuickView}
+                  compareIds={compareIds}
+                  onToggleCompare={handleToggleCompare}
                   selectedCategory={selectedCategory}
                   onSelectCategory={setSelectedCategory}
                   searchQuery={searchQuery}
                   onSearchChange={setSearchQuery}
+                />
+                <RecentlyViewedSection
+                  products={recentlyViewedProducts}
+                  onSelectProduct={handleSelectProduct}
+                  onQuickView={handleQuickView}
+                  compareIds={compareIds}
+                  onToggleCompare={handleToggleCompare}
+                  onClearHistory={() => setRecentlyViewedIds([])}
                 />
               </>
             )}
@@ -167,6 +279,11 @@ const StorefrontShell: React.FC = () => {
                   product={selectedProduct}
                   onBack={() => handleNavigate('store')}
                   onSelectProduct={handleSelectProduct}
+                  onQuickView={handleQuickView}
+                  compareIds={compareIds}
+                  onToggleCompare={handleToggleCompare}
+                  recentlyViewedProducts={recentlyViewedProducts}
+                  onClearRecentlyViewed={() => setRecentlyViewedIds([])}
                   onBrowseCategory={(category) => {
                     setSelectedCategory(category);
                     setActivePage('store');
@@ -180,6 +297,9 @@ const StorefrontShell: React.FC = () => {
             {activePage === 'product' && !selectedProduct && (
               <ProductCatalog
                 onSelectProduct={handleSelectProduct}
+                onQuickView={handleQuickView}
+                compareIds={compareIds}
+                onToggleCompare={handleToggleCompare}
                 selectedCategory={selectedCategory}
                 onSelectCategory={setSelectedCategory}
                 searchQuery={searchQuery}
@@ -218,12 +338,44 @@ const StorefrontShell: React.FC = () => {
 
       <SizeGuideModal open={sizeGuideOpen} onClose={() => setSizeGuideOpen(false)} />
 
+      <ProductQuickViewModal
+        product={quickViewProduct}
+        onClose={() => setQuickViewProduct(null)}
+        onViewFullProduct={handleSelectProduct}
+        onOpenSizeGuide={() => setSizeGuideOpen(true)}
+        isCompared={quickViewProduct ? compareIds.includes(quickViewProduct.id) : false}
+        onToggleCompare={handleToggleCompare}
+      />
+
+      <ProductCompareModal
+        open={compareModalOpen}
+        items={comparedProducts}
+        onClose={() => setCompareModalOpen(false)}
+        onRemove={handleRemoveCompare}
+        onSelectProduct={handleSelectProduct}
+        onQuickView={handleQuickView}
+      />
+
+      {activePage !== 'admin' && (
+        <ProductCompareTray
+          items={comparedProducts}
+          onRemove={handleRemoveCompare}
+          onClear={() => {
+            setCompareIds([]);
+            setCompareModalOpen(false);
+          }}
+          onOpenModal={() => setCompareModalOpen(true)}
+          liftAboveMobileBar={activePage === 'product' && Boolean(selectedProduct)}
+        />
+      )}
+
       <FlyToCartOverlay />
 
       {activePage !== 'admin' && (
         <QuickHelpFab
           currentProduct={activePage === 'product' ? selectedProduct : null}
           onOpenSizeGuide={() => setSizeGuideOpen(true)}
+          liftAboveMobileBar={activePage === 'product' && Boolean(selectedProduct)}
         />
       )}
 

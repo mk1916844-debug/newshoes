@@ -4,14 +4,19 @@ import {
   Bell,
   CheckCircle2,
   Edit3,
+  Mail,
   MessageCircle,
   Package,
+  Send,
   Trash2,
+  TrendingDown,
   TrendingUp,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import {
+  buildPriceDropMailtoLink,
   createCustomerNotification,
+  deletePriceAlert,
   deleteStockAlert,
   formatArabicDate,
   markStockAlertNotified,
@@ -19,6 +24,8 @@ import {
 import {
   ALL_EU_SIZES,
   CATEGORY_LABELS,
+  formatEGP,
+  type PriceAlert,
   type Product,
   type StockAlert,
 } from '../types/store';
@@ -28,18 +35,28 @@ import { ShoeImage } from './ShoeImage';
 interface AdminStockAlertsPanelProps {
   products: Product[];
   stockAlerts: StockAlert[];
+  priceAlerts: PriceAlert[];
   onEditProduct: (product: Product) => void;
+  onNotifyPriceAlert: (
+    alert: PriceAlert,
+    newPrice: number,
+    referenceOldPrice: number
+  ) => Promise<{ emailSent: boolean }>;
 }
 
 export const AdminStockAlertsPanel: React.FC<AdminStockAlertsPanelProps> = ({
   products,
   stockAlerts,
+  priceAlerts,
   onEditProduct,
+  onNotifyPriceAlert,
 }) => {
   const { settings, showToast } = useStore();
   const [threshold, setThreshold] = useState<1 | 2 | 3>(2);
   const [alertFilter, setAlertFilter] = useState<'all' | 'pending' | 'notified'>('pending');
+  const [priceAlertFilter, setPriceAlertFilter] = useState<'all' | 'active' | 'notified'>('active');
   const [busyAlertId, setBusyAlertId] = useState<string | null>(null);
+  const [busyPriceAlertId, setBusyPriceAlertId] = useState<string | null>(null);
 
   // Compute low-stock & out-of-stock sizes across every product
   const lowStockItems = useMemo(() => {
@@ -124,6 +141,44 @@ export const AdminStockAlertsPanel: React.FC<AdminStockAlertsPanelProps> = ({
     [stockAlerts]
   );
 
+  const activePriceAlertsCount = useMemo(
+    () => priceAlerts.filter((a) => a.status === 'active').length,
+    [priceAlerts]
+  );
+
+  const filteredPriceAlerts = useMemo(() => {
+    if (priceAlertFilter === 'all') return priceAlerts;
+    return priceAlerts.filter((a) => a.status === priceAlertFilter);
+  }, [priceAlerts, priceAlertFilter]);
+
+  const handleTriggerPriceAlert = async (alert: PriceAlert, livePrice: number, oldRef: number) => {
+    setBusyPriceAlertId(alert.id);
+    try {
+      const res = await onNotifyPriceAlert(alert, livePrice, oldRef);
+      showToast(
+        res.emailSent
+          ? `تم إرسال إشعار انخفاض السعر وبريد إلكتروني إلى ${alert.email}`
+          : `تم إرسال إشعار انخفاض السعر للعميل ${alert.customerName} داخل المتجر`
+      );
+    } catch {
+      showToast('تعذر إرسال تنبيه انخفاض السعر حالياً', 'error');
+    } finally {
+      setBusyPriceAlertId(null);
+    }
+  };
+
+  const handleDeletePriceAlert = async (alertId: string) => {
+    setBusyPriceAlertId(alertId);
+    try {
+      await deletePriceAlert(alertId);
+      showToast('تم حذف تنبيه انخفاض السعر', 'info');
+    } catch {
+      showToast('تعذر حذف تنبيه السعر', 'error');
+    } finally {
+      setBusyPriceAlertId(null);
+    }
+  };
+
   const handleMarkNotified = async (alert: StockAlert) => {
     setBusyAlertId(alert.id);
     try {
@@ -161,7 +216,7 @@ export const AdminStockAlertsPanel: React.FC<AdminStockAlertsPanelProps> = ({
   return (
     <div className="space-y-6">
       {/* Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-brown-surface border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-1">
           <span className="text-xs text-zinc-500 dark:text-zinc-400">
             مقاسات أوشكت على النفاد (≤ {threshold})
@@ -195,6 +250,184 @@ export const AdminStockAlertsPanel: React.FC<AdminStockAlertsPanelProps> = ({
             إجمالي الطلبات المسجلة: {stockAlerts.length}
           </p>
         </div>
+
+        <div className="bg-brown-surface border border-zinc-200 dark:border-zinc-800 rounded-xl p-5 space-y-1">
+          <span className="text-xs text-zinc-500 dark:text-zinc-400">
+            تنبيهات انخفاض السعر النشطة
+          </span>
+          <p className="font-mono-num text-2xl font-bold text-emerald-700 dark:text-emerald-400">
+            {activePriceAlertsCount} مشترك
+          </p>
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono-num">
+            إجمالي المشتركين: {priceAlerts.length} · إشعار تلقائي عند خفض السعر
+          </p>
+        </div>
+      </div>
+
+      {/* Section 0: Price Drop Alert Subscribers */}
+      <div className="bg-brown-surface border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <TrendingDown className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <div>
+              <h3 className="font-display text-sm sm:text-base font-bold text-[#0F172A] dark:text-zinc-100">
+                تنبيهات انخفاض السعر البريدية
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                بمجرد تخفيض سعر أي منتج من تبويب «المنتجات»، يُرسل إشعار تلقائي للمشتركين هنا — أو يمكنك إرساله يدوياً الآن.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg w-fit">
+            {(
+              [
+                { id: 'active', label: `بانتظار خصم (${activePriceAlertsCount})` },
+                { id: 'notified', label: 'تم إشعارهم' },
+                { id: 'all', label: 'الكل' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setPriceAlertFilter(tab.id)}
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  priceAlertFilter === tab.id
+                    ? 'bg-white dark:bg-zinc-800 text-[#0F172A] dark:text-zinc-100 shadow-sm'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-zinc-100'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filteredPriceAlerts.length === 0 ? (
+          <div className="p-8 text-center text-xs text-zinc-500 dark:text-zinc-400 space-y-2">
+            <TrendingDown className="w-6 h-6 mx-auto opacity-40" />
+            <p>لا توجد اشتراكات تنبيه انخفاض سعر في هذا القسم حالياً.</p>
+          </div>
+        ) : (
+          <div className="divide-y divide-zinc-200/70 dark:divide-zinc-800">
+            {filteredPriceAlerts.map((alert) => {
+              const productMatch = products.find((p) => p.id === alert.productId);
+              const livePrice = productMatch ? productMatch.price : alert.notifiedPrice || alert.initialPrice;
+              const referenceOld = Math.max(alert.initialPrice, productMatch?.oldPrice || 0);
+              const isDiscountedNow = livePrice < alert.initialPrice;
+              const mailtoHref = buildPriceDropMailtoLink({
+                email: alert.email,
+                customerName: alert.customerName,
+                productName: productMatch?.name || alert.productName,
+                oldPrice: referenceOld,
+                newPrice: livePrice,
+                storeName: settings.storeName,
+              });
+
+              return (
+                <div
+                  key={alert.id}
+                  className="p-4 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-14 h-12 rounded-lg overflow-hidden bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 shrink-0">
+                      <ShoeImage
+                        src={productMatch?.imageUrl || alert.productImageUrl}
+                        alt={alert.productName}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-sm">
+                        <span className="font-bold text-[#0F172A] dark:text-zinc-100">
+                          {productMatch?.name || alert.productName}
+                        </span>
+                        <span className="text-zinc-300 dark:text-zinc-700">·</span>
+                        <span className="font-mono-num text-xs text-zinc-600 dark:text-zinc-300">
+                          وقت الاشتراك: <strong>{formatEGP(alert.initialPrice)}</strong>
+                        </span>
+                        <span className="text-zinc-300 dark:text-zinc-700">·</span>
+                        <span
+                          className={`font-mono-num text-xs font-bold ${
+                            isDiscountedNow
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-[#1D3A72] dark:text-[#E6C08A]'
+                          }`}
+                        >
+                          الحالي: {formatEGP(livePrice)}
+                          {isDiscountedNow ? ' (مخفض الآن!)' : ''}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-zinc-600 dark:text-zinc-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span>
+                          العميل: <strong className="text-[#0F172A] dark:text-zinc-200">{alert.customerName}</strong>
+                        </span>
+                        <span>·</span>
+                        <span className="font-mono-num">{alert.email}</span>
+                        <span>·</span>
+                        <span>
+                          {alert.targetPrice > 0
+                            ? `السعر المستهدف: ${formatEGP(alert.targetPrice)}`
+                            : 'أي خصم'}
+                        </span>
+                        <span>·</span>
+                        <span>{formatArabicDate(alert.updatedAt || alert.createdAt)}</span>
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {productMatch && (
+                      <button
+                        type="button"
+                        onClick={() => onEditProduct(productMatch)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-[#0F172A] dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>تعديل السعر</span>
+                      </button>
+                    )}
+
+                    <a
+                      href={mailtoHref}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 text-xs font-semibold hover:brightness-95 transition-colors whitespace-nowrap"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>فتح بالبريد</span>
+                    </a>
+
+                    {alert.status === 'active' ? (
+                      <button
+                        type="button"
+                        disabled={busyPriceAlertId === alert.id}
+                        onClick={() => void handleTriggerPriceAlert(alert, livePrice, referenceOld)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1D3A72] hover:bg-[#142B57] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>إرسال تنبيه الخصم</span>
+                      </button>
+                    ) : (
+                      <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 px-2 whitespace-nowrap">
+                        تم الإشعار {alert.emailSent ? '(بريد + موقع)' : '(بالموقع)'} ✓
+                      </span>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={busyPriceAlertId === alert.id}
+                      onClick={() => void handleDeletePriceAlert(alert.id)}
+                      aria-label="حذف تنبيه السعر"
+                      className="p-1.5 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Section 1: Low-Stock & Out-of-Stock Size Alerts */}

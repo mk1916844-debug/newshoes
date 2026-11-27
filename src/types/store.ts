@@ -161,7 +161,26 @@ export interface StockAlert {
   updatedAt?: unknown;
 }
 
-export type NotificationType = 'order_status' | 'stock_alert';
+export type PriceAlertStatus = 'active' | 'notified';
+
+export interface PriceAlert {
+  id: string;
+  productId: string;
+  productName: string;
+  productImageUrl: string;
+  userId: string;
+  customerName: string;
+  email: string;
+  initialPrice: number;
+  targetPrice: number;
+  notifiedPrice: number;
+  status: PriceAlertStatus;
+  emailSent: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type NotificationType = 'order_status' | 'stock_alert' | 'price_drop';
 
 export interface CustomerNotification {
   id: string;

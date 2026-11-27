@@ -32,11 +32,13 @@ import {
   deleteOrder,
   deleteProduct,
   formatArabicDate,
+  markPriceAlertNotified,
   saveCoupon,
   saveProduct,
   saveStoreSettings,
   seedInitialStoreData,
   subscribeAllOrders,
+  subscribeAllPriceAlerts,
   subscribeAllProducts,
   subscribeAllReturns,
   subscribeAllStockAlerts,
@@ -53,6 +55,7 @@ import {
   type Coupon,
   type Order,
   type OrderStatus,
+  type PriceAlert,
   type Product,
   type ReturnRequest,
   type ShoeCategory,
@@ -154,6 +157,7 @@ export const AdminDashboard: React.FC = () => {
   const [allOrders, setAllOrders] = useState<Order[]>([]);
   const [allReturns, setAllReturns] = useState<ReturnRequest[]>([]);
   const [allStockAlerts, setAllStockAlerts] = useState<StockAlert[]>([]);
+  const [allPriceAlerts, setAllPriceAlerts] = useState<PriceAlert[]>([]);
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [cloudAccessError, setCloudAccessError] = useState(false);
@@ -222,6 +226,10 @@ export const AdminDashboard: React.FC = () => {
       (list) => setAllStockAlerts(list),
       () => setCloudAccessError(true)
     );
+    const unsubPriceAlerts = subscribeAllPriceAlerts(
+      (list) => setAllPriceAlerts(list),
+      () => setCloudAccessError(true)
+    );
     const unsubProducts = subscribeAllProducts(
       (list) => setAllProducts(list),
       () => setCloudAccessError(true)
@@ -235,6 +243,7 @@ export const AdminDashboard: React.FC = () => {
       unsubOrders();
       unsubReturns();
       unsubStockAlerts();
+      unsubPriceAlerts();
       unsubProducts();
       unsubCoupons();
     };
@@ -276,6 +285,7 @@ export const AdminDashboard: React.FC = () => {
 
   const alertsBadgeCount = useMemo(() => {
     const pendingCustomerRequests = allStockAlerts.filter((a) => a.status === 'pending').length;
+    const activePriceAlertsCount = allPriceAlerts.filter((a) => a.status === 'active').length;
     let lowSizesCount = 0;
     allProducts.forEach((p) => {
       ALL_EU_SIZES.forEach((sz) => {
@@ -283,8 +293,8 @@ export const AdminDashboard: React.FC = () => {
         if (qty <= 2) lowSizesCount += 1;
       });
     });
-    return pendingCustomerRequests + lowSizesCount;
-  }, [allStockAlerts, allProducts]);
+    return pendingCustomerRequests + activePriceAlertsCount + lowSizesCount;
+  }, [allStockAlerts, allPriceAlerts, allProducts]);
 
   const openCreateProduct = () => {
     setEditingProductId(null);
@@ -326,6 +336,75 @@ export const AdminDashboard: React.FC = () => {
     setProductModalOpen(true);
   };
 
+  const dispatchSinglePriceDropAlert = async (
+    alert: PriceAlert,
+    newPrice: number,
+    referenceOldPrice: number
+  ): Promise<{ emailSent: boolean }> => {
+    let emailSent = false;
+    const oldPriceForMsg = Math.max(referenceOldPrice, alert.initialPrice);
+    const saved = Math.max(0, Math.round(oldPriceForMsg - newPrice));
+    const pct =
+      oldPriceForMsg > newPrice && oldPriceForMsg > 0
+        ? Math.round(((oldPriceForMsg - newPrice) / oldPriceForMsg) * 100)
+        : 0;
+
+    if (
+      alert.email &&
+      adminSession.token &&
+      adminSession.token !== 'firebase-owner-session' &&
+      emailStatus.configured
+    ) {
+      try {
+        const resp = await fetch('/api/notifications/price-drop', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminSession.token}`,
+          },
+          body: JSON.stringify({
+            to: alert.email,
+            storeName: settings.storeName,
+            supportPhone: settings.supportPhone,
+            customerName: alert.customerName,
+            productName: alert.productName,
+            oldPrice: oldPriceForMsg,
+            newPrice,
+            storeUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
+          }),
+        });
+        const data = (await resp.json().catch(() => ({}))) as { sent?: boolean };
+        emailSent = Boolean(data.sent);
+      } catch {
+        // Non-blocking: in-app notification still delivers
+      }
+    }
+
+    await markPriceAlertNotified(alert.id, newPrice, emailSent);
+
+    if (alert.userId) {
+      try {
+        await createCustomerNotification({
+          userId: alert.userId,
+          orderId: alert.productId,
+          orderNumber: '',
+          type: 'price_drop',
+          status: 'discounted',
+          title: `انخفض سعر ${alert.productName}${pct > 0 ? ` (-${pct}%)` : ''}!`,
+          message:
+            saved > 0
+              ? `خبر سار! أصبح سعر الحذاء ${formatEGP(newPrice)} بدلاً من ${formatEGP(oldPriceForMsg)} (توفير ${formatEGP(saved)}). اضغط لعرض المنتج قبل نفاد المقاسات.`
+              : `خبر سار! يتوفر خصم جديد على حذاء ${alert.productName} بسعر ${formatEGP(newPrice)} الآن.`,
+          emailSent,
+        });
+      } catch {
+        // Non-blocking notification persistence
+      }
+    }
+
+    return { emailSent };
+  };
+
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (pName.trim().length < 2 || pDescription.trim().length < 5) {
@@ -334,19 +413,24 @@ export const AdminDashboard: React.FC = () => {
     }
     setSavingProduct(true);
     try {
+      const previousProduct = editingProductId
+        ? allProducts.find((p) => p.id === editingProductId)
+        : undefined;
+      const nextPrice = Math.max(1, Number(pPrice) || 1000);
+      const nextOldPrice = Math.max(0, Number(pOldPrice) || 0);
       const colors = pColorsText
         .split(/[،,]/)
         .map((c) => c.trim())
         .filter(Boolean);
       const slug = editingProductId || `shoe-${Date.now()}`;
-      await saveProduct(
+      const savedId = await saveProduct(
         {
           name: pName.trim(),
           sku: pSku.trim().toUpperCase(),
           slug,
           category: pCategory,
-          price: Number(pPrice) || 1000,
-          oldPrice: Number(pOldPrice) || 0,
+          price: nextPrice,
+          oldPrice: nextOldPrice,
           costPrice: Math.max(0, Number(pCostPrice) || 0),
           material: pMaterial.trim() || 'خامة عالية الجودة',
           description: pDescription.trim(),
@@ -359,7 +443,37 @@ export const AdminDashboard: React.FC = () => {
         editingProductId || undefined
       );
       setProductModalOpen(false);
-      showToast(editingProductId ? 'تم تحديث بيانات الحذاء بنجاح' : 'تمت إضافة الحذاء الجديد بنجاح');
+
+      // Automatically notify matching active price-drop alert subscribers when a discount is applied
+      const eligibleAlerts = editingProductId
+        ? allPriceAlerts.filter(
+            (a) =>
+              a.productId === savedId &&
+              a.status === 'active' &&
+              nextPrice < a.initialPrice &&
+              (a.targetPrice <= 0 || nextPrice <= a.targetPrice)
+          )
+        : [];
+
+      if (eligibleAlerts.length > 0) {
+        const refOldPrice = Math.max(previousProduct?.price || 0, nextOldPrice);
+        let emailsSentCount = 0;
+        for (const alert of eligibleAlerts) {
+          try {
+            const res = await dispatchSinglePriceDropAlert(alert, nextPrice, refOldPrice);
+            if (res.emailSent) emailsSentCount += 1;
+          } catch {
+            // Continue notifying remaining subscribers
+          }
+        }
+        showToast(
+          emailsSentCount > 0
+            ? `تم تحديث السعر وإرسال إشعار الخصم وبريد إلكتروني إلى ${eligibleAlerts.length} عميل!`
+            : `تم تحديث السعر وإرسال إشعار فوري بانخفاض السعر إلى ${eligibleAlerts.length} عميل!`
+        );
+      } else {
+        showToast(editingProductId ? 'تم تحديث بيانات الحذاء بنجاح' : 'تمت إضافة الحذاء الجديد بنجاح');
+      }
     } catch {
       showToast('تعذر حفظ المنتج. تأكد من تفعيل جلسة الحفظ السحابي.', 'error');
     } finally {
@@ -887,7 +1001,7 @@ export const AdminDashboard: React.FC = () => {
             }`}
           >
             <Bell className="w-4 h-4" />
-            <span>تنبيهات المخزون والمقاسات ({alertsBadgeCount})</span>
+            <span>تنبيهات المخزون والأسعار ({alertsBadgeCount})</span>
           </button>
 
           <button
@@ -1192,12 +1306,14 @@ export const AdminDashboard: React.FC = () => {
           <AdminReturnsPanel returnsList={allReturns} orders={allOrders} />
         )}
 
-        {/* TAB 3: LOW-STOCK & BACK-IN-STOCK SIZE ALERTS */}
+        {/* TAB 3: LOW-STOCK, BACK-IN-STOCK & PRICE DROP ALERTS */}
         {activeTab === 'alerts' && (
           <AdminStockAlertsPanel
             products={allProducts}
             stockAlerts={allStockAlerts}
+            priceAlerts={allPriceAlerts}
             onEditProduct={openEditProduct}
+            onNotifyPriceAlert={dispatchSinglePriceDropAlert}
           />
         )}
 

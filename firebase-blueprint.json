@@ -716,7 +716,7 @@
         },
         "type": {
           "type": "string",
-          "enum": ["order_status", "stock_alert"]
+          "enum": ["order_status", "stock_alert", "price_drop"]
         },
         "status": {
           "type": "string",
@@ -754,6 +754,87 @@
         "emailSent",
         "read",
         "createdAt"
+      ]
+    },
+    "PriceAlert": {
+      "title": "PriceAlert",
+      "description": "Customer email subscription to be notified when a specific shoe receives a discount or drops below a target price.",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "productImageUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$"
+        },
+        "initialPrice": {
+          "type": "number",
+          "description": "Product selling price in EGP when the alert was activated."
+        },
+        "targetPrice": {
+          "type": "number",
+          "description": "Optional target price in EGP (0 means notify on any price drop)."
+        },
+        "notifiedPrice": {
+          "type": "number",
+          "description": "Discounted price in EGP at the time notification was sent (0 if not yet notified)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "notified"]
+        },
+        "emailSent": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "productId",
+        "productName",
+        "productImageUrl",
+        "userId",
+        "customerName",
+        "email",
+        "initialPrice",
+        "targetPrice",
+        "notifiedPrice",
+        "status",
+        "emailSent",
+        "createdAt",
+        "updatedAt"
       ]
     },
     "AdminRecord": {
@@ -803,9 +884,13 @@
       "schema": { "$ref": "#/entities/StockAlert" },
       "description": "Customer back-in-stock size notification requests; PII isolated to owner and admin."
     },
+    "/priceAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/PriceAlert" },
+      "description": "Customer price-drop email alert subscriptions linked to existing products; PII isolated to owner and admin."
+    },
     "/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/CustomerNotification" },
-      "description": "Real-time customer notifications for order status changes and restock alerts."
+      "description": "Real-time customer notifications for order status changes, restock alerts, and price drops."
     },
     "/coupons/{couponId}": {
       "schema": { "$ref": "#/entities/Coupon" },

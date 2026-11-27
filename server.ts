@@ -419,6 +419,125 @@ function buildOrderStatusEmail(payload: OrderEmailPayload) {
   return { subject, html, text };
 }
 
+interface PriceDropEmailPayload {
+  to: string;
+  storeName: string;
+  supportPhone: string;
+  customerName: string;
+  productName: string;
+  oldPrice: number;
+  newPrice: number;
+  storeUrl?: string;
+}
+
+function buildPriceDropEmail(payload: PriceDropEmailPayload) {
+  const safeStore = escapeHtml(payload.storeName || 'New Shoes');
+  const safeCustomer = escapeHtml(payload.customerName || 'عميلنا العزيز');
+  const safeProduct = escapeHtml(payload.productName);
+  const safePhone = escapeHtml(payload.supportPhone);
+  const oldPriceNum = Math.max(0, Math.round(Number(payload.oldPrice) || 0));
+  const newPriceNum = Math.max(0, Math.round(Number(payload.newPrice) || 0));
+  const savedAmount = Math.max(0, oldPriceNum - newPriceNum);
+  const discountPct =
+    oldPriceNum > newPriceNum && oldPriceNum > 0
+      ? Math.round(((oldPriceNum - newPriceNum) / oldPriceNum) * 100)
+      : 0;
+
+  const formattedOld = `${oldPriceNum.toLocaleString('en-US')} ج.م`;
+  const formattedNew = `${newPriceNum.toLocaleString('en-US')} ج.م`;
+  const formattedSaved = `${savedAmount.toLocaleString('en-US')} ج.م`;
+
+  const subject = `انخفض سعر «${payload.productName}»${discountPct > 0 ? ` بخصم ${discountPct}%` : ''} | ${payload.storeName || 'New Shoes'}`;
+
+  const safeUrl =
+    payload.storeUrl && /^https?:\/\//i.test(payload.storeUrl) ? escapeHtml(payload.storeUrl) : '';
+
+  const html = `<!doctype html>
+<html lang="ar" dir="rtl">
+  <body style="margin:0;padding:24px;background-color:#F3F6FC;font-family:Tahoma,Arial,sans-serif;color:#0F172A;direction:rtl;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #DDE5F2;border-radius:14px;overflow:hidden;">
+      <tr>
+        <td style="background:linear-gradient(135deg,#0B101B,#1A2B4C);padding:22px 24px;color:#ffffff;">
+          <div style="font-size:20px;font-weight:800;letter-spacing:-0.02em;color:#F6E4C8;">${safeStore}</div>
+          <div style="font-size:12px;color:#B6C2D6;margin-top:4px;">تنبيه انخفاض السعر</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:24px;">
+          <div style="display:inline-block;padding:4px 12px;border-radius:6px;background:#05966918;color:#059669;font-size:12px;font-weight:700;margin-bottom:12px;">
+            ${discountPct > 0 ? `خصم ${discountPct}% متاح الآن` : 'عرض خاص متاح الآن'}
+          </div>
+          <h1 style="margin:0 0 10px 0;font-size:20px;color:#0F172A;">انخفض سعر الحذاء الذي تتابعه!</h1>
+          <p style="margin:0 0 18px 0;font-size:14px;line-height:1.7;color:#495875;">
+            مرحباً ${safeCustomer}،<br/>
+            بناءً على طلبك لتنبيه انخفاض السعر، يسعدنا إبلاغك بأن حذاء <strong>${safeProduct}</strong> أصبح بسعر مخفض الآن.
+          </p>
+
+          <div style="background:#F8FAFD;border:1px solid #DDE5F2;border-radius:10px;padding:18px;margin-bottom:18px;">
+            <div style="font-size:15px;font-weight:700;color:#0F172A;margin-bottom:10px;">${safeProduct}</div>
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+              ${
+                oldPriceNum > newPriceNum
+                  ? `<tr>
+                      <td style="padding:4px 0;font-size:13px;color:#637391;">السعر السابق</td>
+                      <td style="padding:4px 0;font-size:14px;color:#94A3B8;text-decoration:line-through;text-align:left;font-family:monospace;">${formattedOld}</td>
+                    </tr>`
+                  : ''
+              }
+              <tr>
+                <td style="padding:6px 0;font-size:14px;font-weight:700;color:#0F172A;">السعر الجديد بعد الخصم</td>
+                <td style="padding:6px 0;font-size:18px;font-weight:800;color:#059669;text-align:left;font-family:monospace;">${formattedNew}</td>
+              </tr>
+              ${
+                savedAmount > 0
+                  ? `<tr>
+                      <td style="padding:4px 0;font-size:13px;color:#059669;font-weight:700;">قيمة التوفير</td>
+                      <td style="padding:4px 0;font-size:13px;color:#059669;font-weight:700;text-align:left;font-family:monospace;">وفّر ${formattedSaved}${discountPct > 0 ? ` (${discountPct}%)` : ''}</td>
+                    </tr>`
+                  : ''
+              }
+            </table>
+          </div>
+
+          ${
+            safeUrl
+              ? `<div style="margin-bottom:18px;text-align:center;">
+                  <a href="${safeUrl}" style="display:inline-block;padding:12px 26px;background:#1D3A72;color:#ffffff;text-decoration:none;border-radius:10px;font-size:14px;font-weight:700;">تسوق الحذاء الآن قبل نفاد المقاسات</a>
+                </div>`
+              : ''
+          }
+
+          ${
+            safePhone
+              ? `<p style="margin:0;font-size:12px;color:#637391;">للطلب السريع أو الاستفسار، تواصل معنا على: <strong style="color:#0F172A;font-family:monospace;">${safePhone}</strong></p>`
+              : ''
+          }
+        </td>
+      </tr>
+      <tr>
+        <td style="background:#F8FAFD;border-top:1px solid #DDE5F2;padding:14px 24px;text-align:center;font-size:11px;color:#637391;">
+          وصلك هذا الإشعار لأنك فعّلت تنبيه انخفاض السعر في متجر ${safeStore}
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+
+  const text = [
+    `مرحباً ${payload.customerName}،`,
+    `انخفض سعر حذاء ${payload.productName} في متجر ${payload.storeName || 'New Shoes'}!`,
+    oldPriceNum > newPriceNum ? `السعر السابق: ${formattedOld}` : '',
+    `السعر الجديد: ${formattedNew}`,
+    savedAmount > 0 ? `قيمة التوفير: ${formattedSaved}${discountPct > 0 ? ` (${discountPct}%)` : ''}` : '',
+    payload.storeUrl ? `رابط المتجر: ${payload.storeUrl}` : '',
+    payload.supportPhone ? `للتواصل: ${payload.supportPhone}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return { subject, html, text };
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '128kb' }));
@@ -590,6 +709,60 @@ async function startServer() {
     } catch (err) {
       console.error('Test email failed:', err);
       res.status(500).json({ ok: false, sent: false, configured: true, reason: 'EMAIL_SEND_FAILED' });
+    }
+  });
+
+  // Protected: Price Drop Alert Email Dispatch (Admin Portal Token Required)
+  app.post('/api/notifications/price-drop', async (req, res) => {
+    const authHeader = req.headers.authorization;
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+    if (!verifySignedToken(token).valid) {
+      res.status(401).json({ ok: false, error: 'غير مصرح بإرسال رسائل تنبيه انخفاض السعر.' });
+      return;
+    }
+
+    const body = req.body as Partial<PriceDropEmailPayload> | undefined;
+    const to = typeof body?.to === 'string' ? body.to.trim() : '';
+    const productName = typeof body?.productName === 'string' ? body.productName.trim().slice(0, 120) : '';
+    const newPrice = Math.max(0, Number(body?.newPrice) || 0);
+    const oldPrice = Math.max(0, Number(body?.oldPrice) || 0);
+
+    if (!to || !isValidEmailAddress(to)) {
+      res.status(400).json({ ok: false, sent: false, reason: 'INVALID_RECIPIENT_EMAIL' });
+      return;
+    }
+    if (!productName || newPrice <= 0) {
+      res.status(400).json({ ok: false, sent: false, reason: 'INVALID_PRICE_DROP_PAYLOAD' });
+      return;
+    }
+
+    const emailContent = buildPriceDropEmail({
+      to,
+      storeName: String(body?.storeName || 'New Shoes').slice(0, 80),
+      supportPhone: String(body?.supportPhone || '').slice(0, 30),
+      customerName: String(body?.customerName || 'عميلنا العزيز').slice(0, 120),
+      productName,
+      oldPrice,
+      newPrice,
+      storeUrl: typeof body?.storeUrl === 'string' ? body.storeUrl.slice(0, 300) : undefined,
+    });
+
+    try {
+      const result = await dispatchEmail({
+        to,
+        subject: emailContent.subject,
+        html: emailContent.html,
+        text: emailContent.text,
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      console.error('Price drop email dispatch failed:', err);
+      res.status(500).json({
+        ok: false,
+        sent: false,
+        configured: true,
+        reason: 'EMAIL_SEND_FAILED',
+      });
     }
   });
 

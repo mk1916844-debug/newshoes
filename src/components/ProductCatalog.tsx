@@ -22,6 +22,9 @@ import { ProductCard } from './ProductCard';
 
 interface ProductCatalogProps {
   onSelectProduct: (product: Product) => void;
+  onQuickView?: (product: Product) => void;
+  compareIds?: string[];
+  onToggleCompare?: (product: Product) => void;
   selectedCategory?: ShoeCategory | 'all';
   onSelectCategory?: (category: ShoeCategory | 'all') => void;
   searchQuery?: string;
@@ -66,6 +69,9 @@ function getSkuOrder(sku?: string): number {
 
 export const ProductCatalog: React.FC<ProductCatalogProps> = ({
   onSelectProduct,
+  onQuickView,
+  compareIds = [],
+  onToggleCompare,
   selectedCategory: controlledCategory,
   onSelectCategory,
   searchQuery: controlledSearch,
@@ -350,6 +356,9 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                 product={product}
                 index={index}
                 onSelect={onSelectProduct}
+                onQuickView={onQuickView}
+                isCompared={compareIds.includes(product.id)}
+                onToggleCompare={onToggleCompare}
               />
             ))}
           </div>

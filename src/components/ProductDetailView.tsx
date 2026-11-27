@@ -9,6 +9,7 @@ import {
   LogIn,
   MessageCircle,
   Ruler,
+  Scale,
   ShoppingBag,
   Sparkles,
   Star,
@@ -24,13 +25,20 @@ import {
   type ShoeCategory,
 } from '../types/store';
 import { CustomerReviews, type CustomerReviewsStats } from './CustomerReviews';
+import { PriceDropAlertBox } from './PriceDropAlertBox';
 import { ProductCard } from './ProductCard';
 import { ProductGalleryCarousel } from './ProductGalleryCarousel';
+import { RecentlyViewedSection } from './RecentlyViewedSection';
 
 interface ProductDetailViewProps {
   product: Product;
   onBack: () => void;
   onSelectProduct: (product: Product) => void;
+  onQuickView?: (product: Product) => void;
+  compareIds?: string[];
+  onToggleCompare?: (product: Product) => void;
+  recentlyViewedProducts?: Product[];
+  onClearRecentlyViewed?: () => void;
   onBrowseCategory?: (category: ShoeCategory) => void;
   onOpenSizeGuide: () => void;
 }
@@ -39,6 +47,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   product,
   onBack,
   onSelectProduct,
+  onQuickView,
+  compareIds = [],
+  onToggleCompare,
+  recentlyViewedProducts = [],
+  onClearRecentlyViewed,
   onBrowseCategory,
   onOpenSizeGuide,
 }) => {
@@ -198,8 +211,21 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     `مرحباً ${settings.storeName}، أريد الاستفسار عن حذاء: ${product.name} (${formatEGP(product.price)})${selectedSize ? ` - مقاس ${selectedSize}` : ''}.`
   );
 
+  const isCompared = compareIds.includes(product.id);
+
+  const handleMobileStickyAction = () => {
+    if (totalStock <= 0) return;
+    if (!selectedSize) {
+      setSizeError(true);
+      document.getElementById('size-selector')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      showToast('اختر مقاسك أولاً من جدول المقاسات', 'info');
+      return;
+    }
+    handleAddToCart();
+  };
+
   return (
-    <div className="py-8 lg:py-12">
+    <div className="py-8 pb-24 lg:py-12 lg:pb-12">
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
         {/* Back Breadcrumb */}
         <button
@@ -366,7 +392,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             )}
 
             {/* EU Size Grid with Live Per-Size Stock */}
-            <div className="space-y-3">
+            <div id="size-selector" className="space-y-3 scroll-mt-28">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-400">
                   اختر المقاس الأوروبي (EU)
@@ -545,17 +571,34 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 <span>{totalStock > 0 ? 'أضف إلى السلة' : 'نفد من المخزون'}</span>
               </motion.button>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className={`grid gap-2.5 ${onToggleCompare ? 'grid-cols-3' : 'grid-cols-2'}`}>
                 <motion.button
                   type="button"
                   whileHover={{ scale: 1.02, y: -1 }}
                   whileTap={{ scale: 0.97 }}
                   onClick={() => void toggleWishlist(product.id)}
-                  className="glass-chip py-2.5 px-4 rounded-xl text-xs sm:text-sm font-medium text-[#0F172A] dark:text-zinc-100 hover:brightness-105 transition-all inline-flex items-center justify-center gap-2 cursor-pointer"
+                  className="glass-chip py-2.5 px-3 rounded-xl text-xs font-medium text-[#0F172A] dark:text-zinc-100 hover:brightness-105 transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
-                  <Heart className={`w-4 h-4 ${isSaved ? 'fill-current text-[#1D3A72] dark:text-[#E6C08A]' : ''}`} />
-                  <span>{isSaved ? 'في المفضلة' : 'حفظ بالمفضلة'}</span>
+                  <Heart className={`w-4 h-4 shrink-0 ${isSaved ? 'fill-current text-[#1D3A72] dark:text-[#E6C08A]' : ''}`} />
+                  <span>{isSaved ? 'بالمفضلة' : 'مفضلة'}</span>
                 </motion.button>
+
+                {onToggleCompare && (
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.02, y: -1 }}
+                    whileTap={{ scale: 0.97 }}
+                    onClick={() => onToggleCompare(product)}
+                    className={`py-2.5 px-3 rounded-xl text-xs font-medium transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                      isCompared
+                        ? 'bg-[#1D3A72] text-white dark:bg-[#E6C08A] dark:text-[#0B101B]'
+                        : 'glass-chip text-[#0F172A] dark:text-zinc-100 hover:brightness-105'
+                    }`}
+                  >
+                    <Scale className="w-4 h-4 shrink-0" />
+                    <span>{isCompared ? 'في المقارنة' : 'مقارنة'}</span>
+                  </motion.button>
+                )}
 
                 <motion.a
                   whileHover={{ scale: 1.02, y: -1 }}
@@ -563,13 +606,16 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   href={whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="glass-chip py-2.5 px-4 rounded-xl text-xs sm:text-sm font-medium text-[#0F172A] dark:text-zinc-100 hover:brightness-105 transition-all inline-flex items-center justify-center gap-2"
+                  className="glass-chip py-2.5 px-3 rounded-xl text-xs font-medium text-[#0F172A] dark:text-zinc-100 hover:brightness-105 transition-all inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
-                  <MessageCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  <span>استفسار واتساب</span>
+                  <MessageCircle className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span>واتساب</span>
                 </motion.a>
               </div>
             </div>
+
+            {/* Price Drop Email Alert Widget */}
+            <PriceDropAlertBox product={product} />
 
             <div className="pt-4 border-t border-zinc-100 dark:border-zinc-800 text-xs text-zinc-500 dark:text-zinc-400 space-y-1.5">
               <p>
@@ -639,11 +685,55 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   product={p}
                   index={index}
                   onSelect={onSelectProduct}
+                  onQuickView={onQuickView}
+                  isCompared={compareIds.includes(p.id)}
+                  onToggleCompare={onToggleCompare}
                 />
               ))}
             </div>
           </section>
         )}
+
+        {/* Recently Viewed Shoes Strip */}
+        <RecentlyViewedSection
+          products={recentlyViewedProducts.filter((p) => p.id !== product.id)}
+          onSelectProduct={onSelectProduct}
+          onQuickView={onQuickView}
+          compareIds={compareIds}
+          onToggleCompare={onToggleCompare}
+          onClearHistory={onClearRecentlyViewed}
+          compact
+        />
+      </div>
+
+      {/* Slim Mobile Sticky Buy Bar (Respects 15% Mobile Sticky Cap) */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 glass-modal border-t border-[#1D3A72]/15 dark:border-[#E6C08A]/25 px-4 py-2.5 shadow-[0_-8px_24px_-8px_rgba(15,23,42,0.22)]">
+        <div className="flex items-center justify-between gap-3 max-w-xl mx-auto">
+          <div className="min-w-0">
+            <p className="font-mono-num text-base font-extrabold text-[#0F172A] dark:text-white leading-tight">
+              {formatEGP(product.price)}
+            </p>
+            <p className="text-[11px] text-zinc-600 dark:text-zinc-400 truncate">
+              {selectedSize ? `مقاس EU ${selectedSize} · ${selectedColor}` : 'اختر المقاس للإضافة'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={totalStock <= 0}
+            onClick={handleMobileStickyAction}
+            className="btn-shine shrink-0 px-5 py-2.5 bg-brown-cta text-white dark:text-[#0B101B] text-xs font-bold rounded-xl disabled:opacity-50 inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+          >
+            <ShoppingBag className="w-4 h-4" />
+            <span>
+              {totalStock <= 0
+                ? 'نفد المخزون'
+                : selectedSize
+                  ? 'أضف إلى السلة'
+                  : 'اختر المقاس'}
+            </span>
+          </button>
+        </div>
       </div>
     </div>
   );

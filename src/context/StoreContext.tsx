@@ -3,19 +3,23 @@ import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebas
 import { DEFAULT_STORE_SETTINGS, INITIAL_PRODUCTS } from '../data/seedData';
 import { auth, googleProvider } from '../lib/firebase';
 import {
+  deletePriceAlert,
   ensureUserProfile,
   markAllNotificationsRead,
   markNotificationRead,
+  savePriceAlert,
   subscribePublishedProducts,
   subscribeStoreSettings,
   subscribeUserNotifications,
   subscribeUserOrders,
+  subscribeUserPriceAlerts,
   updateUserProfile,
 } from '../services/storeService';
 import type {
   CartItem,
   CustomerNotification,
   Order,
+  PriceAlert,
   Product,
   StoreSettings,
   UserProfile,
@@ -58,6 +62,14 @@ interface StoreContextValue {
   authReady: boolean;
   userProfile: UserProfile | null;
   userOrders: Order[];
+  userPriceAlerts: PriceAlert[];
+  getPriceAlertForProduct: (productId: string) => PriceAlert | undefined;
+  upsertPriceAlert: (params: {
+    product: Product;
+    email: string;
+    targetPrice: number;
+  }) => Promise<boolean>;
+  removePriceAlert: (alertId: string) => Promise<void>;
   userNotifications: CustomerNotification[];
   unreadNotificationsCount: number;
   markNotificationAsRead: (notificationId: string) => Promise<void>;
@@ -110,6 +122,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [authReady, setAuthReady] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [userOrders, setUserOrders] = useState<Order[]>([]);
+  const [userPriceAlerts, setUserPriceAlerts] = useState<PriceAlert[]>([]);
   const [userNotifications, setUserNotifications] = useState<CustomerNotification[]>([]);
   const knownNotificationIdsRef = useRef<Set<string>>(new Set());
   const notificationsInitializedRef = useRef(false);
@@ -254,6 +267,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => unsub();
   }, [user]);
 
+  // Live customer price-drop alerts listener
+  useEffect(() => {
+    if (!user) {
+      setUserPriceAlerts([]);
+      return;
+    }
+    const unsub = subscribeUserPriceAlerts(
+      user.uid,
+      (alerts) => {
+        setUserPriceAlerts(alerts);
+      },
+      () => {
+        setUserPriceAlerts([]);
+      }
+    );
+    return () => unsub();
+  }, [user]);
+
   // Live customer notifications listener (instant order status & restock alerts)
   useEffect(() => {
     knownNotificationIdsRef.current = new Set();
@@ -311,6 +342,63 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         (o) => o.status !== 'cancelled' && o.items.some((item) => item.productId === productId)
       ),
     [userOrders]
+  );
+
+  const getPriceAlertForProduct = useCallback(
+    (productId: string) => userPriceAlerts.find((a) => a.productId === productId),
+    [userPriceAlerts]
+  );
+
+  const upsertPriceAlert = useCallback(
+    async (params: { product: Product; email: string; targetPrice: number }): Promise<boolean> => {
+      if (!user) {
+        showToast('سجّل الدخول بحساب جوجل أولاً لتفعيل تنبيه انخفاض السعر', 'info');
+        return false;
+      }
+      const cleanEmail = params.email.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+        showToast('يرجى إدخال عنوان بريد إلكتروني صحيح', 'error');
+        return false;
+      }
+      if (params.targetPrice > 0 && params.targetPrice >= params.product.price) {
+        showToast('يجب أن يكون السعر المستهدف أقل من السعر الحالي للمنتج', 'error');
+        return false;
+      }
+      try {
+        await savePriceAlert({
+          productId: params.product.id,
+          productName: params.product.name,
+          productImageUrl: params.product.imageUrl,
+          userId: user.uid,
+          customerName: userProfile?.displayName || user.displayName || 'عميل New Shoes',
+          email: cleanEmail,
+          initialPrice: params.product.price,
+          targetPrice: params.targetPrice > 0 ? Math.round(params.targetPrice) : 0,
+        });
+        showToast(
+          params.targetPrice > 0
+            ? `تم تفعيل تنبيه السعر! سنراسلك على ${cleanEmail} إذا وصل السعر إلى ${Math.round(params.targetPrice).toLocaleString('en-US')} ج.م أو أقل.`
+            : `تم تفعيل تنبيه انخفاض السعر! سنرسل لك إشعاراً على ${cleanEmail} فور عمل خصم على هذا الحذاء.`
+        );
+        return true;
+      } catch {
+        showToast('تعذر حفظ تنبيه انخفاض السعر حالياً. تأكد من أن المنتج منشور وحاول مجدداً.', 'error');
+        return false;
+      }
+    },
+    [user, userProfile, showToast]
+  );
+
+  const removePriceAlert = useCallback(
+    async (alertId: string) => {
+      try {
+        await deletePriceAlert(alertId);
+        showToast('تم إلغاء تنبيه انخفاض السعر', 'info');
+      } catch {
+        showToast('تعذر إلغاء التنبيه حالياً', 'error');
+      }
+    },
+    [showToast]
   );
 
   const isUsingSeedPreview = !productsLoading && firestoreProducts.length === 0;
@@ -580,6 +668,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     authReady,
     userProfile,
     userOrders,
+    userPriceAlerts,
+    getPriceAlertForProduct,
+    upsertPriceAlert,
+    removePriceAlert,
     userNotifications,
     unreadNotificationsCount,
     markNotificationAsRead,

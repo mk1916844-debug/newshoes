@@ -294,6 +294,32 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidPriceAlert(data) {
+      return data.keys().hasAll([
+          'productId', 'productName', 'productImageUrl', 'userId',
+          'customerName', 'email', 'initialPrice', 'targetPrice',
+          'notifiedPrice', 'status', 'emailSent', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'productId', 'productName', 'productImageUrl', 'userId',
+          'customerName', 'email', 'initialPrice', 'targetPrice',
+          'notifiedPrice', 'status', 'emailSent', 'createdAt', 'updatedAt'
+        ]) &&
+        data.productId is string && isValidId(data.productId) &&
+        data.productName is string && data.productName.size() >= 2 && data.productName.size() <= 120 &&
+        data.productImageUrl is string && data.productImageUrl.size() <= 500 &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$') &&
+        data.initialPrice is number && data.initialPrice > 0 && data.initialPrice <= 1000000 &&
+        data.targetPrice is number && data.targetPrice >= 0 && data.targetPrice <= 1000000 &&
+        data.notifiedPrice is number && data.notifiedPrice >= 0 && data.notifiedPrice <= 1000000 &&
+        data.status in ['active', 'notified'] &&
+        data.emailSent is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidNotification(data) {
       return data.keys().hasAll([
           'userId', 'orderId', 'orderNumber', 'type', 'status',
@@ -306,7 +332,7 @@ service cloud.firestore {
         data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.orderId is string && data.orderId.size() <= 128 &&
         data.orderNumber is string && data.orderNumber.size() <= 32 &&
-        data.type in ['order_status', 'stock_alert'] &&
+        data.type in ['order_status', 'stock_alert', 'price_drop'] &&
         data.status is string && data.status.size() <= 40 &&
         data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
         data.message is string && data.message.size() >= 2 && data.message.size() <= 500 &&
@@ -493,7 +519,46 @@ service cloud.firestore {
         (isAdmin() || existing().userId == request.auth.uid);
     }
 
-    // Real-Time Customer Notifications (Order Status Updates & Restock Alerts)
+    // Price Drop Email Alerts (PII Isolated, Linked to Existing Product)
+    match /priceAlerts/{alertId} {
+      allow get: if isSignedIn() && isValidId(alertId) && (resource == null || existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser() && isValidId(alertId) &&
+        isValidPriceAlert(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'active' &&
+        incoming().notifiedPrice == 0 &&
+        incoming().emailSent == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/products/$(incoming().productId));
+      allow update: if isVerifiedUser() && isValidId(alertId) &&
+        isValidPriceAlert(incoming()) &&
+        incoming().productId == existing().productId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Owner edits email / target price or re-activates alert
+          (existing().userId == request.auth.uid &&
+            incoming().status == 'active' &&
+            incoming().notifiedPrice == 0 &&
+            incoming().emailSent == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'customerName', 'email', 'initialPrice', 'targetPrice',
+              'notifiedPrice', 'status', 'emailSent', 'updatedAt'
+            ])) ||
+          // Action: Admin marks price alert as notified after price drop
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'notifiedPrice', 'emailSent', 'updatedAt'
+            ]))
+        );
+      allow delete: if isVerifiedUser() && isValidId(alertId) &&
+        (isAdmin() || existing().userId == request.auth.uid);
+    }
+
+    // Real-Time Customer Notifications (Order Status Updates, Restock Alerts & Price Drops)
     match /notifications/{notificationId} {
       allow get: if isSignedIn() && isValidId(notificationId) && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());

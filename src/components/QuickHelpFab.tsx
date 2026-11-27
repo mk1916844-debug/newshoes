@@ -25,11 +25,13 @@ import {
 interface QuickHelpFabProps {
   currentProduct?: Product | null;
   onOpenSizeGuide?: () => void;
+  liftAboveMobileBar?: boolean;
 }
 
 export const QuickHelpFab: React.FC<QuickHelpFabProps> = ({
   currentProduct = null,
   onOpenSizeGuide,
+  liftAboveMobileBar = false,
 }) => {
   const { settings, user, userProfile, userOrders } = useStore();
   const [open, setOpen] = useState(false);
@@ -261,7 +263,9 @@ export const QuickHelpFab: React.FC<QuickHelpFabProps> = ({
   return (
     <div
       ref={containerRef}
-      className="fixed bottom-5 right-5 z-40 flex flex-col items-end"
+      className={`fixed right-4 sm:right-5 z-40 flex flex-col items-end ${
+        liftAboveMobileBar ? 'bottom-20 lg:bottom-5' : 'bottom-5'
+      }`}
     >
       <AnimatePresence>
         {open && (

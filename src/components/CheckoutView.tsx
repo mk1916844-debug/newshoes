@@ -96,6 +96,51 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   const shippingFee = freeShippingApplied ? 0 : rawShippingFee;
   const total = netSubtotal + shippingFee;
 
+  const guestWhatsAppCheckoutUrl = useMemo(() => {
+    const storeName = settings.storeName || 'New Shoes';
+    const itemsList = cart.map(
+      (i, idx) =>
+        `${idx + 1}. ${i.name} (مقاس ${i.size} / ${i.color}) × ${i.quantity} — ${formatEGP(i.price * i.quantity)}`
+    );
+    const lines = [
+      `مرحباً ${storeName}، أريد إتمام هذا الطلب:`,
+      customerName.trim() ? `• الاسم: ${customerName.trim()}` : '',
+      phone.trim() ? `• الموبايل: ${phone.trim()}` : '',
+      `• المحافظة: ${governorate}`,
+      address.trim() ? `• العنوان: ${address.trim()}` : '',
+      notes.trim() ? `• ملاحظات: ${notes.trim()}` : '',
+      `• طريقة الدفع: ${PAYMENT_METHOD_LABELS[paymentMethod]}`,
+      paymentMethod !== 'cod' && paymentReference.trim()
+        ? `• رقم مرجع التحويل: ${paymentReference.trim()}`
+        : '',
+      '',
+      'المنتجات:',
+      ...itemsList,
+      '',
+      `المجموع الفرعي: ${formatEGP(cartSubtotal)}`,
+      appliedCoupon ? `الخصم (${appliedCoupon.code}): - ${formatEGP(discount)}` : '',
+      `الشحن (${governorate}): ${shippingFee === 0 ? 'مجاني' : formatEGP(shippingFee)}`,
+      `الإجمالي النهائي: ${formatEGP(total)}`,
+    ].filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''));
+    return buildWhatsAppLink(settings.whatsappNumber, lines.join('\n'));
+  }, [
+    settings.storeName,
+    settings.whatsappNumber,
+    cart,
+    customerName,
+    phone,
+    governorate,
+    address,
+    notes,
+    paymentMethod,
+    paymentReference,
+    cartSubtotal,
+    appliedCoupon,
+    discount,
+    shippingFee,
+    total,
+  ]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorText('');
@@ -324,23 +369,26 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             {/* Delivery & Payment Form */}
             <div className="lg:col-span-7 space-y-6">
               {!user && (
-                <div className="glass-card rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <h2 className="font-display text-base font-bold text-[#0F172A] dark:text-zinc-100">
-                      سجّل الدخول بحساب جوجل لإتمام الطلب
-                    </h2>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                      مطلوب لحفظ طلبك بأمان ومتابعة حالة الشحن من صفحة «طلباتي».
-                    </p>
+                <div className="glass-card rounded-2xl p-6 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <h2 className="font-display text-base font-bold text-[#0F172A] dark:text-zinc-100">
+                        اختر طريقة إتمام الطلب المناسبة لك
+                      </h2>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                        سجّل الدخول بحساب جوجل لحفظ الطلب ومتابعته من صفحة «طلباتي»، أو املأ بياناتك
+                        بالأسفل وأرسل الطلب مباشرة على واتساب بدون تسجيل.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void signInWithGoogle()}
+                      className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#1D3A72] text-white text-sm font-medium rounded-lg hover:bg-[#142B57] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      <span>تسجيل الدخول بجوجل</span>
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void signInWithGoogle()}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#1D3A72] text-white text-sm font-medium rounded-lg hover:bg-[#142B57] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <LogIn className="w-4 h-4" />
-                    <span>تسجيل الدخول بجوجل</span>
-                  </button>
                 </div>
               )}
 
@@ -670,15 +718,29 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                   </p>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={submitting || !user}
-                  className="w-full py-3.5 bg-brown-cta text-white dark:text-[#0B101B] text-sm font-semibold rounded-lg hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:bg-zinc-300 dark:disabled:bg-zinc-700 dark:disabled:text-zinc-400 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                >
-                  {submitting
-                    ? 'جاري تأكيد الطلب...'
-                    : `تأكيد الطلب الآن (${formatEGP(total)})`}
-                </button>
+                <div className="space-y-2.5">
+                  <button
+                    type="submit"
+                    disabled={submitting || !user}
+                    className="w-full py-3.5 bg-brown-cta text-white dark:text-[#0B101B] text-sm font-semibold rounded-lg hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:bg-zinc-300 dark:disabled:bg-zinc-700 dark:disabled:text-zinc-400 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    {submitting
+                      ? 'جاري تأكيد الطلب...'
+                      : `تأكيد الطلب الآن وحفظه في حسابي (${formatEGP(total)})`}
+                  </button>
+
+                  <a
+                    href={guestWhatsAppCheckoutUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-2"
+                  >
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>
+                      إرسال الطلب مباشرة عبر واتساب بدون تسجيل ({formatEGP(total)})
+                    </span>
+                  </a>
+                </div>
               </form>
             </div>
 

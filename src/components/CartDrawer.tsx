@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Minus, Plus, ShoppingBag, Tag, Trash2, X } from 'lucide-react';
+import { MessageCircle, Minus, Plus, ShoppingBag, Tag, Trash2, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { validateCouponCode } from '../services/storeService';
+import { buildWhatsAppLink, validateCouponCode } from '../services/storeService';
 import { formatEGP, type Coupon } from '../types/store';
 import { ShoeImage } from './ShoeImage';
 
@@ -23,6 +23,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     setCartOpen,
     cartSubtotal,
     settings,
+    user,
+    userProfile,
     updateCartQty,
     removeFromCart,
     showToast,
@@ -43,6 +45,53 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     settings.freeShippingThreshold > 0
       ? Math.min(100, Math.round((netSubtotal / settings.freeShippingThreshold) * 100))
       : 100;
+
+  const quickWhatsAppOrderUrl = useMemo(() => {
+    const storeName = settings.storeName || 'New Shoes';
+    const itemLines = cart.map(
+      (item, idx) =>
+        `${idx + 1}. ${item.name} — مقاس ${item.size} · ${item.color} × ${item.quantity} (${formatEGP(item.price * item.quantity)})`
+    );
+    const customerLines: string[] = [];
+    const knownName = (userProfile?.displayName || user?.displayName || '').trim();
+    const knownPhone = (userProfile?.phone || '').trim();
+    const knownGov = (userProfile?.governorate || '').trim();
+    if (knownName) customerLines.push(`• الاسم: ${knownName}`);
+    if (knownPhone) customerLines.push(`• الموبايل: ${knownPhone}`);
+    if (knownGov) customerLines.push(`• المحافظة: ${knownGov}`);
+
+    const lines = [
+      `مرحباً ${storeName}، أرغب في إتمام هذا الطلب سريعاً:`,
+      '',
+      'المنتجات:',
+      ...itemLines,
+      '',
+      `المجموع الفرعي: ${formatEGP(cartSubtotal)}`,
+      appliedCoupon ? `كود الخصم (${appliedCoupon.code}): - ${formatEGP(discountAmount)}` : '',
+      `الإجمالي قبل الشحن: ${formatEGP(netSubtotal)}`,
+      remainingForFreeShipping === 0 && settings.freeShippingThreshold > 0
+        ? 'الشحن: مؤهل للشحن المجاني'
+        : '',
+      customerLines.length > 0 ? `\nبيانات العميل:\n${customerLines.join('\n')}` : '',
+      '\nيرجى تأكيد التوصيل وتكلفة الشحن.',
+    ].filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''));
+
+    return buildWhatsAppLink(settings.whatsappNumber, lines.join('\n'));
+  }, [
+    cart,
+    cartSubtotal,
+    appliedCoupon,
+    discountAmount,
+    netSubtotal,
+    remainingForFreeShipping,
+    settings.freeShippingThreshold,
+    settings.storeName,
+    settings.whatsappNumber,
+    user?.displayName,
+    userProfile?.displayName,
+    userProfile?.governorate,
+    userProfile?.phone,
+  ]);
 
   const handleCheckCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -295,18 +344,30 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   </div>
                 </div>
 
-                <motion.button
-                  type="button"
-                  whileHover={{ scale: 1.02, y: -1 }}
-                  whileTap={{ scale: 0.97 }}
-                  onClick={() => {
-                    setCartOpen(false);
-                    onProceedToCheckout();
-                  }}
-                  className="btn-shine w-full py-3.5 bg-brown-cta text-white dark:text-[#0B101B] text-sm font-semibold rounded-xl transition-all cursor-pointer"
-                >
-                  إتمام الطلب (الدفع عند الاستلام)
-                </motion.button>
+                <div className="space-y-2.5">
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.01, y: -1 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => {
+                      setCartOpen(false);
+                      onProceedToCheckout();
+                    }}
+                    className="btn-shine w-full py-3.5 bg-brown-cta text-white dark:text-[#0B101B] text-sm font-semibold rounded-xl transition-all cursor-pointer"
+                  >
+                    إتمام الطلب (الدفع عند الاستلام)
+                  </motion.button>
+
+                  <a
+                    href={quickWhatsAppOrderUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <span>اطلب مباشرة عبر واتساب (بدون تسجيل)</span>
+                  </a>
+                </div>
               </div>
             )}
           </motion.div>

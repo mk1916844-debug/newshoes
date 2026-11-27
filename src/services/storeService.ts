@@ -23,6 +23,7 @@ import type {
   NotificationType,
   Order,
   OrderStatus,
+  PriceAlert,
   Product,
   RefundMethod,
   ReturnRequest,
@@ -931,6 +932,176 @@ export async function deleteStockAlert(alertId: string): Promise<void> {
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+export function getPriceAlertDocId(productId: string, userId: string): string {
+  return sanitizeId(`prc-${productId}-${userId.slice(0, 16)}`);
+}
+
+export async function savePriceAlert(payload: {
+  productId: string;
+  productName: string;
+  productImageUrl: string;
+  userId: string;
+  customerName: string;
+  email: string;
+  initialPrice: number;
+  targetPrice: number;
+}): Promise<string> {
+  const cleanProductId = sanitizeId(payload.productId);
+  const cleanUserId = clampString(payload.userId, 128);
+  const id = getPriceAlertDocId(cleanProductId, cleanUserId);
+  const path = `priceAlerts/${id}`;
+  const ref = doc(db, 'priceAlerts', id);
+
+  const cleanEmail = clampString(payload.email, 160).toLowerCase();
+  const cleanCustomerName = clampString(payload.customerName || 'عميل New Shoes', 120);
+  const safeInitialPrice = Math.min(1000000, Math.max(1, Number(payload.initialPrice) || 1));
+  const rawTarget = Number(payload.targetPrice) || 0;
+  const safeTargetPrice = rawTarget > 0 ? Math.min(1000000, Math.max(1, Math.round(rawTarget))) : 0;
+
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        customerName: cleanCustomerName,
+        email: cleanEmail,
+        initialPrice: safeInitialPrice,
+        targetPrice: safeTargetPrice,
+        notifiedPrice: 0,
+        status: 'active',
+        emailSent: false,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        productId: cleanProductId,
+        productName: clampString(payload.productName, 120),
+        productImageUrl: clampString(payload.productImageUrl || '', 500),
+        userId: cleanUserId,
+        customerName: cleanCustomerName,
+        email: cleanEmail,
+        initialPrice: safeInitialPrice,
+        targetPrice: safeTargetPrice,
+        notifiedPrice: 0,
+        status: 'active',
+        emailSent: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeUserPriceAlerts(
+  userId: string,
+  onData: (alerts: PriceAlert[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'priceAlerts';
+  const q = query(collection(db, path), where('userId', '==', userId));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: PriceAlert[] = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<PriceAlert, 'id'>) }))
+        .sort((a, b) => getMillis(b.updatedAt || b.createdAt) - getMillis(a.updatedAt || a.createdAt));
+      onData(list);
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        handleFirestoreError(error, OperationType.LIST, path);
+      }
+    }
+  );
+}
+
+export function subscribeAllPriceAlerts(
+  onData: (alerts: PriceAlert[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'priceAlerts';
+  const q = query(collection(db, path), orderBy('updatedAt', 'desc'));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: PriceAlert[] = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<PriceAlert, 'id'>),
+      }));
+      onData(list);
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        handleFirestoreError(error, OperationType.LIST, path);
+      }
+    }
+  );
+}
+
+export async function markPriceAlertNotified(
+  alertId: string,
+  notifiedPrice: number,
+  emailSent: boolean
+): Promise<void> {
+  const path = `priceAlerts/${alertId}`;
+  try {
+    await updateDoc(doc(db, 'priceAlerts', alertId), {
+      status: 'notified',
+      notifiedPrice: Math.min(1000000, Math.max(0, Number(notifiedPrice) || 0)),
+      emailSent: Boolean(emailSent),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deletePriceAlert(alertId: string): Promise<void> {
+  const path = `priceAlerts/${alertId}`;
+  try {
+    await deleteDoc(doc(db, 'priceAlerts', alertId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function buildPriceDropMailtoLink(params: {
+  email: string;
+  customerName: string;
+  productName: string;
+  oldPrice: number;
+  newPrice: number;
+  storeName: string;
+}): string {
+  const saved = Math.max(0, Math.round(params.oldPrice - params.newPrice));
+  const pct =
+    params.oldPrice > params.newPrice && params.oldPrice > 0
+      ? Math.round(((params.oldPrice - params.newPrice) / params.oldPrice) * 100)
+      : 0;
+  const subject = `انخفض سعر ${params.productName}${pct > 0 ? ` بخصم ${pct}%` : ''} — ${params.storeName}`;
+  const body = [
+    `مرحباً ${params.customerName || 'عميلنا العزيز'}،`,
+    '',
+    `خبر سار! انخفض سعر الحذاء الذي تتابعه في ${params.storeName}:`,
+    `• المنتج: ${params.productName}`,
+    `• السعر السابق: ${Math.round(params.oldPrice).toLocaleString('en-US')} ج.م`,
+    `• السعر الجديد بعد الخصم: ${Math.round(params.newPrice).toLocaleString('en-US')} ج.م`,
+    saved > 0 ? `• قيمة التوفير: ${saved.toLocaleString('en-US')} ج.م${pct > 0 ? ` (${pct}%)` : ''}` : '',
+    '',
+    'بادر بالطلب الآن قبل نفاد مقاسك!',
+    `مع تحيات فريق ${params.storeName}`,
+  ]
+    .filter((line) => line !== undefined)
+    .join('\n');
+  return `mailto:${encodeURIComponent(params.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
 export async function createCustomerNotification(payload: {

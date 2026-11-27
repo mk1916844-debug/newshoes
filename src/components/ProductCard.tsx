@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowLeft, Heart, ShoppingBag, Star, X } from 'lucide-react';
+import { ArrowLeft, Eye, Heart, Scale, ShoppingBag, Star, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import {
   ALL_EU_SIZES,
@@ -15,10 +15,20 @@ import { Tilt3DCard } from './Tilt3DCard';
 interface ProductCardProps {
   product: Product;
   onSelect: (product: Product) => void;
+  onQuickView?: (product: Product) => void;
+  isCompared?: boolean;
+  onToggleCompare?: (product: Product) => void;
   index?: number;
 }
 
-export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, index = 0 }) => {
+export const ProductCard: React.FC<ProductCardProps> = ({
+  product,
+  onSelect,
+  onQuickView,
+  isCompared = false,
+  onToggleCompare,
+  index = 0,
+}) => {
   const { wishlist, toggleWishlist, addToCart } = useStore();
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const cardImageRef = useRef<HTMLDivElement>(null);
@@ -82,30 +92,71 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onSelect, ind
             />
           </button>
 
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.14, rotateZ: -6 }}
-            whileTap={{ scale: 0.85 }}
-            onClick={(e) => {
-              e.stopPropagation();
-              void toggleWishlist(product.id);
-            }}
-            aria-label={isSaved ? 'إزالة من المفضلة' : 'حفظ في المفضلة'}
-            className={`absolute top-3 left-3 w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer z-10 ${
-              isSaved
-                ? 'bg-[#142B57] dark:bg-[#E6C08A] border border-[#142B57] dark:border-[#E6C08A] text-white dark:text-[#0B101B] shadow-md'
-                : 'glass-chip text-zinc-700 dark:text-zinc-200 hover:brightness-110'
-            }`}
-          >
-            <motion.span
-              key={isSaved ? 'saved' : 'unsaved'}
-              initial={{ scale: 0.6 }}
-              animate={{ scale: 1 }}
-              transition={{ type: 'spring', stiffness: 520, damping: 16 }}
+          <div className="absolute top-3 left-3 flex flex-col gap-1.5 z-10">
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.12 }}
+              whileTap={{ scale: 0.88 }}
+              onClick={(e) => {
+                e.stopPropagation();
+                void toggleWishlist(product.id);
+              }}
+              aria-label={isSaved ? 'إزالة من المفضلة' : 'حفظ في المفضلة'}
+              title={isSaved ? 'إزالة من المفضلة' : 'حفظ في المفضلة'}
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                isSaved
+                  ? 'bg-[#142B57] dark:bg-[#E6C08A] border border-[#142B57] dark:border-[#E6C08A] text-white dark:text-[#0B101B] shadow-md'
+                  : 'glass-chip text-zinc-700 dark:text-zinc-200 hover:brightness-110'
+              }`}
             >
-              <Heart className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />
-            </motion.span>
-          </motion.button>
+              <motion.span
+                key={isSaved ? 'saved' : 'unsaved'}
+                initial={{ scale: 0.6 }}
+                animate={{ scale: 1 }}
+                transition={{ type: 'spring', stiffness: 520, damping: 16 }}
+              >
+                <Heart className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />
+              </motion.span>
+            </motion.button>
+
+            {onQuickView && (
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.12 }}
+                whileTap={{ scale: 0.88 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onQuickView(product);
+                }}
+                aria-label={`معاينة سريعة: ${product.name}`}
+                title="معاينة سريعة"
+                className="w-9 h-9 rounded-full glass-chip text-zinc-700 dark:text-zinc-200 hover:text-[#1D3A72] dark:hover:text-[#E6C08A] flex items-center justify-center transition-all cursor-pointer"
+              >
+                <Eye className="w-4 h-4" />
+              </motion.button>
+            )}
+
+            {onToggleCompare && (
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.12 }}
+                whileTap={{ scale: 0.88 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleCompare(product);
+                }}
+                aria-label={isCompared ? 'إزالة من المقارنة' : 'إضافة للمقارنة'}
+                title={isCompared ? 'مضاف للمقارنة' : 'قارن هذا الحذاء'}
+                className={`w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                  isCompared
+                    ? 'bg-[#1D3A72] dark:bg-[#E6C08A] text-white dark:text-[#0B101B] shadow-md'
+                    : 'glass-chip text-zinc-700 dark:text-zinc-200 hover:text-[#1D3A72] dark:hover:text-[#E6C08A]'
+                }`}
+              >
+                <Scale className="w-4 h-4" />
+              </motion.button>
+            )}
+          </div>
         </div>
 
         <div className="p-4 sm:p-5 flex flex-col flex-1 justify-between gap-3">

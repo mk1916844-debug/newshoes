@@ -11,6 +11,8 @@ import {
   Package,
   RotateCcw,
   Star,
+  Trash2,
+  TrendingDown,
   User as UserIcon,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
@@ -39,6 +41,7 @@ import {
 } from '../types/store';
 import { ProductCard } from './ProductCard';
 import { ReturnRequestModal } from './ReturnRequestModal';
+import { ShoeImage } from './ShoeImage';
 
 interface AccountOrdersViewProps {
   onSelectProduct: (product: Product, scrollToReviews?: boolean) => void;
@@ -51,6 +54,8 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
   const {
     user,
     userProfile,
+    userPriceAlerts,
+    removePriceAlert,
     userNotifications,
     unreadNotificationsCount,
     markAllNotificationsAsRead,
@@ -63,7 +68,7 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
     showToast,
   } = useStore();
 
-  const [activeTab, setActiveTab] = useState<'orders' | 'returns' | 'wishlist' | 'profile'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'returns' | 'price_alerts' | 'wishlist' | 'profile'>('orders');
   const [orders, setOrders] = useState<Order[]>([]);
   const [returnsList, setReturnsList] = useState<ReturnRequest[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
@@ -248,6 +253,19 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
           >
             <RotateCcw className="w-4 h-4" />
             <span>المرتجعات ({returnsList.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('price_alerts')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'price_alerts'
+                ? 'bg-white dark:bg-zinc-800 text-[#0F172A] dark:text-zinc-100 shadow-sm'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-zinc-100'
+            }`}
+          >
+            <TrendingDown className="w-4 h-4" />
+            <span>تنبيهات الأسعار ({userPriceAlerts.length})</span>
           </button>
 
           <button
@@ -695,6 +713,120 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
                   </div>
                 );
               })
+            )}
+          </div>
+        )}
+
+        {/* Price Alerts Tab */}
+        {activeTab === 'price_alerts' && (
+          <div className="space-y-4">
+            {!user ? (
+              <div className="glass-card rounded-2xl p-10 text-center text-sm text-zinc-600 dark:text-zinc-400">
+                سجّل الدخول بحساب جوجل لعرض وإدارة تنبيهات انخفاض السعر الخاصة بك.
+              </div>
+            ) : userPriceAlerts.length === 0 ? (
+              <div className="glass-card rounded-2xl p-10 text-center space-y-2">
+                <p className="font-display font-bold text-[#0F172A] dark:text-zinc-100">
+                  لم تفعّل أي تنبيه لانخفاض السعر بعد
+                </p>
+                <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                  افتح أي حذاء واضغط على «تنبيه انخفاض السعر» ليصلك إشعار بريدي وفوري بمجرد عمل خصم عليه.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {userPriceAlerts.map((alert) => {
+                  const matchedProduct = products.find((p) => p.id === alert.productId);
+                  const livePrice = matchedProduct ? matchedProduct.price : alert.notifiedPrice || alert.initialPrice;
+                  const dropped = livePrice < alert.initialPrice;
+                  const saved = Math.max(0, alert.initialPrice - livePrice);
+
+                  return (
+                    <div
+                      key={alert.id}
+                      className={`glass-card rounded-2xl p-5 flex items-start gap-4 border ${
+                        dropped || alert.status === 'notified'
+                          ? 'border-emerald-300/80 dark:border-emerald-700/70'
+                          : 'border-zinc-200/80 dark:border-zinc-800'
+                      }`}
+                    >
+                      <div className="w-20 h-20 rounded-xl overflow-hidden bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shrink-0">
+                        <ShoeImage
+                          src={matchedProduct?.imageUrl || alert.productImageUrl}
+                          alt={alert.productName}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+
+                      <div className="flex-1 min-w-0 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="font-display text-sm font-bold text-[#0F172A] dark:text-zinc-100 truncate">
+                            {matchedProduct?.name || alert.productName}
+                          </h3>
+                          <button
+                            type="button"
+                            onClick={() => void removePriceAlert(alert.id)}
+                            aria-label="إلغاء التنبيه"
+                            title="إلغاء التنبيه"
+                            className="p-1 text-zinc-400 hover:text-red-600 dark:hover:text-red-400 cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-baseline gap-2 font-mono-num text-xs">
+                          <span className="text-sm font-bold text-[#0F172A] dark:text-white">
+                            {formatEGP(livePrice)}
+                          </span>
+                          {dropped && (
+                            <>
+                              <span className="text-zinc-400 line-through">
+                                {formatEGP(alert.initialPrice)}
+                              </span>
+                              <span className="font-bold text-emerald-700 dark:text-emerald-400">
+                                وفّر {formatEGP(saved)}
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        <p className="text-[11px] text-zinc-600 dark:text-zinc-400 break-all">
+                          البريد: <span className="font-mono-num">{alert.email}</span>
+                          {alert.targetPrice > 0
+                            ? ` · السعر المستهدف: ${formatEGP(alert.targetPrice)}`
+                            : ' · تنبيه عند أي خصم'}
+                        </p>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              dropped || alert.status === 'notified'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-[#1D3A72] dark:text-[#E6C08A]'
+                            }`}
+                          >
+                            {dropped
+                              ? 'انخفض السعر الآن!'
+                              : alert.status === 'notified'
+                                ? 'تم إرسال إشعار الخصم'
+                                : 'مراقبة السعر مفعّلة'}
+                          </span>
+
+                          {matchedProduct && (
+                            <button
+                              type="button"
+                              onClick={() => onSelectProduct(matchedProduct)}
+                              className="text-xs font-semibold text-[#1D3A72] dark:text-[#E6C08A] hover:underline cursor-pointer"
+                            >
+                              {dropped ? 'اشترِ بالعرض الآن' : 'عرض الحذاء'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
         )}
