@@ -1,0 +1,6 @@
+{
+  "name": "New Shoes",
+  "description": "متجر New Shoes العربي للأحذية العصرية والرياضية والكلاسيكية مع الدفع عند الاستلام ولوحة تحكم متكاملة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

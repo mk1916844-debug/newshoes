@@ -1,0 +1,788 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Bell,
+  CheckCheck,
+  Heart,
+  Image as ImageIcon,
+  LogIn,
+  LogOut,
+  Mail,
+  MessageCircle,
+  Package,
+  RotateCcw,
+  Star,
+  User as UserIcon,
+} from 'lucide-react';
+import { useStore } from '../context/StoreContext';
+import {
+  buildWhatsAppLink,
+  cancelOwnOrder,
+  deleteReturnRequest,
+  formatArabicDate,
+  subscribeUserOrders,
+  subscribeUserReturns,
+  updateUserProfile,
+} from '../services/storeService';
+import {
+  formatEGP,
+  getShippingRegionsList,
+  ORDER_STATUS_LABELS,
+  PAYMENT_METHOD_LABELS,
+  REFUND_METHOD_LABELS,
+  RETURN_STATUS_LABELS,
+  RETURN_TYPE_LABELS,
+  type Order,
+  type OrderStatus,
+  type Product,
+  type ReturnRequest,
+  type ReturnStatus,
+} from '../types/store';
+import { ProductCard } from './ProductCard';
+import { ReturnRequestModal } from './ReturnRequestModal';
+
+interface AccountOrdersViewProps {
+  onSelectProduct: (product: Product, scrollToReviews?: boolean) => void;
+}
+
+const PROGRESS_STEPS: OrderStatus[] = ['pending', 'processing', 'shipped', 'delivered'];
+const RETURN_PROGRESS_STEPS: ReturnStatus[] = ['pending', 'approved', 'received', 'completed'];
+
+export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectProduct }) => {
+  const {
+    user,
+    userProfile,
+    userNotifications,
+    unreadNotificationsCount,
+    markAllNotificationsAsRead,
+    products,
+    wishlist,
+    settings,
+    signInWithGoogle,
+    logoutUser,
+    refreshUserProfile,
+    showToast,
+  } = useStore();
+
+  const [activeTab, setActiveTab] = useState<'orders' | 'returns' | 'wishlist' | 'profile'>('orders');
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [returnsList, setReturnsList] = useState<ReturnRequest[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [withdrawingReturnId, setWithdrawingReturnId] = useState<string | null>(null);
+  const [returnModalOrder, setReturnModalOrder] = useState<Order | null>(null);
+
+  const [phone, setPhone] = useState('');
+  const [governorate, setGovernorate] = useState('القاهرة');
+  const [address, setAddress] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  useEffect(() => {
+    if (userProfile) {
+      setPhone(userProfile.phone || '');
+      setGovernorate(userProfile.governorate || 'القاهرة');
+      setAddress(userProfile.address || '');
+    }
+  }, [userProfile]);
+
+  useEffect(() => {
+    if (!user) {
+      setOrders([]);
+      setReturnsList([]);
+      return;
+    }
+    setLoadingOrders(true);
+    const unsubOrders = subscribeUserOrders(
+      user.uid,
+      (list) => {
+        setOrders(list);
+        setLoadingOrders(false);
+      },
+      () => {
+        setLoadingOrders(false);
+      }
+    );
+    const unsubReturns = subscribeUserReturns(
+      user.uid,
+      (list) => {
+        setReturnsList(list);
+      },
+      () => {
+        setReturnsList([]);
+      }
+    );
+    return () => {
+      unsubOrders();
+      unsubReturns();
+    };
+  }, [user]);
+
+  const wishlistProducts = products.filter((p) => wishlist.includes(p.id));
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setSavingProfile(true);
+    try {
+      await updateUserProfile(user.uid, { phone, governorate, address });
+      await refreshUserProfile();
+      showToast('تم حفظ بيانات التوصيل بنجاح');
+    } catch {
+      showToast('تعذر حفظ البيانات حالياً', 'error');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleCancelOrder = async (orderId: string) => {
+    setCancellingId(orderId);
+    try {
+      await cancelOwnOrder(orderId);
+      showToast('تم إلغاء الطلب بنجاح', 'info');
+    } catch {
+      showToast('تعذر إلغاء الطلب. ربما بدأ تجهيزه بالفعل.', 'error');
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
+  const handleWithdrawReturn = async (ret: ReturnRequest) => {
+    setWithdrawingReturnId(ret.id);
+    try {
+      await deleteReturnRequest(ret.id);
+      showToast(`تم سحب طلب المرتجع #${ret.returnNumber}`, 'info');
+    } catch {
+      showToast('تعذر سحب طلب المرتجع حالياً.', 'error');
+    } finally {
+      setWithdrawingReturnId(null);
+    }
+  };
+
+  const canAcceptReturns =
+    settings.returnsEnabled !== false &&
+    (settings.exchangesEnabled !== false || settings.refundsEnabled !== false);
+
+  return (
+    <div className="py-10 lg:py-14">
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+        {/* Account Header */}
+        <div className="glass-card rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          {user ? (
+            <>
+              <div className="flex items-center gap-4">
+                {user.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={user.displayName || 'صورة الحساب'}
+                    referrerPolicy="no-referrer"
+                    className="w-12 h-12 rounded-full border border-zinc-200 dark:border-zinc-700 object-cover"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center">
+                    <UserIcon className="w-6 h-6 text-zinc-500 dark:text-zinc-400" />
+                  </div>
+                )}
+                <div>
+                  <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-zinc-100">
+                    {user.displayName || 'عميل New Shoes'}
+                  </h1>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-num">
+                    {user.email}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void logoutUser()}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 border border-zinc-300 dark:border-zinc-700 rounded-lg text-sm font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>تسجيل الخروج</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="space-y-1">
+                <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-zinc-100">
+                  حسابك وطلباتك في {settings.storeName}
+                </h1>
+                <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                  سجّل الدخول بحساب جوجل لمتابعة حالة شحن طلباتك وحفظ عنوان التوصيل والمفضلة.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void signInWithGoogle()}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-brown-cta text-white dark:text-[#0B101B] text-sm font-semibold rounded-lg hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors shrink-0 cursor-pointer"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>تسجيل الدخول بحساب جوجل</span>
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="flex items-center gap-1.5 p-1 glass-chip rounded-xl overflow-x-auto w-fit max-w-full">
+          <button
+            type="button"
+            onClick={() => setActiveTab('orders')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'orders'
+                ? 'bg-white dark:bg-zinc-800 text-[#0F172A] dark:text-zinc-100 shadow-sm'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-zinc-100'
+            }`}
+          >
+            <Package className="w-4 h-4" />
+            <span>طلباتي ({orders.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('returns')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'returns'
+                ? 'bg-white dark:bg-zinc-800 text-[#0F172A] dark:text-zinc-100 shadow-sm'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-zinc-100'
+            }`}
+          >
+            <RotateCcw className="w-4 h-4" />
+            <span>المرتجعات ({returnsList.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('wishlist')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'wishlist'
+                ? 'bg-white dark:bg-zinc-800 text-[#0F172A] dark:text-zinc-100 shadow-sm'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-zinc-100'
+            }`}
+          >
+            <Heart className="w-4 h-4" />
+            <span>المفضلة ({wishlistProducts.length})</span>
+          </button>
+
+          {user && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('profile')}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'profile'
+                  ? 'bg-white dark:bg-zinc-800 text-[#0F172A] dark:text-zinc-100 shadow-sm'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-zinc-100'
+              }`}
+            >
+              <UserIcon className="w-4 h-4" />
+              <span>عنوان التوصيل</span>
+            </button>
+          )}
+        </div>
+
+        {/* Orders Tab */}
+        {activeTab === 'orders' && (
+          <div className="space-y-4">
+            {user && userNotifications.length > 0 && (
+              <div className="glass-card rounded-2xl p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Bell className="w-4 h-4 text-[#1D3A72] dark:text-blue-400" />
+                    <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-zinc-100">
+                      آخر تحديثات وإشعارات طلباتك ({userNotifications.length})
+                    </h2>
+                  </div>
+                  {unreadNotificationsCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void markAllNotificationsAsRead()}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-[#1D3A72] dark:text-blue-400 hover:underline cursor-pointer"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5" />
+                      <span>تحديد كمقروء</span>
+                    </button>
+                  )}
+                </div>
+                <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                  {userNotifications.slice(0, 4).map((ntf) => (
+                    <div key={ntf.id} className="py-2.5 flex flex-wrap items-start justify-between gap-2 text-xs">
+                      <div className="space-y-0.5">
+                        <p className="font-semibold text-[#0F172A] dark:text-zinc-100">
+                          {ntf.title}
+                        </p>
+                        <p className="text-zinc-600 dark:text-zinc-400">{ntf.message}</p>
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] text-zinc-400 shrink-0">
+                        {ntf.emailSent && (
+                          <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                            <Mail className="w-3 h-3" />
+                            <span>بالبريد</span>
+                          </span>
+                        )}
+                        <span>{formatArabicDate(ntf.createdAt)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {!user ? (
+              <div className="glass-card rounded-2xl p-10 text-center space-y-3">
+                <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                  سجّل الدخول بحساب جوجل لعرض سجل طلباتك وتتبع الشحن.
+                </p>
+              </div>
+            ) : loadingOrders ? (
+              <div className="glass-card rounded-2xl p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
+                جاري تحميل طلباتك...
+              </div>
+            ) : orders.length === 0 ? (
+              <div className="glass-card rounded-2xl p-10 text-center space-y-2">
+                <p className="font-display font-bold text-[#0F172A] dark:text-zinc-100">
+                  لا توجد طلبات حتى الآن
+                </p>
+                <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                  عندما تكمل أول طلب لك، ستظهر جميع تفاصيله ومراحل شحنه هنا.
+                </p>
+              </div>
+            ) : (
+              orders.map((order) => {
+                const currentStepIndex = PROGRESS_STEPS.indexOf(order.status);
+                return (
+                  <div
+                    key={order.id}
+                    className="glass-card rounded-2xl p-6 space-y-5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-100 dark:border-zinc-800 pb-4">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 text-sm">
+                          <span className="font-mono-num font-bold text-[#0F172A] dark:text-zinc-100">
+                            #{order.orderNumber}
+                          </span>
+                          <span className="text-zinc-300 dark:text-zinc-700" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                            {formatArabicDate(order.createdAt)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 flex flex-wrap items-center gap-1.5">
+                          <span>
+                            {PAYMENT_METHOD_LABELS[order.paymentMethod]} · {order.governorate}
+                          </span>
+                          {order.paymentReceiptUrl && (
+                            <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
+                              · <ImageIcon className="w-3 h-3" /> مرفق إيصال التحويل
+                            </span>
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-4">
+                        <span
+                          className={`text-xs font-semibold ${
+                            order.status === 'cancelled'
+                              ? 'text-red-600 dark:text-red-400'
+                              : order.status === 'delivered'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-[#1D3A72] dark:text-blue-400'
+                          }`}
+                        >
+                          الحالة: {ORDER_STATUS_LABELS[order.status]}
+                        </span>
+                        <span className="font-mono-num text-base font-bold text-[#0F172A] dark:text-zinc-100">
+                          {formatEGP(order.total)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Visual Progress Steps */}
+                    {order.status !== 'cancelled' && (
+                      <div className="grid grid-cols-4 gap-2">
+                        {PROGRESS_STEPS.map((step, idx) => {
+                          const done = currentStepIndex >= idx;
+                          return (
+                            <div key={step} className="space-y-1.5">
+                              <div
+                                className={`h-1.5 rounded-full ${
+                                  done
+                                    ? 'bg-[#1D3A72] dark:bg-blue-500'
+                                    : 'bg-zinc-200 dark:bg-zinc-800'
+                                }`}
+                              />
+                              <span
+                                className={`block text-[11px] sm:text-xs ${
+                                  done
+                                    ? 'text-[#0F172A] dark:text-zinc-100 font-medium'
+                                    : 'text-zinc-400 dark:text-zinc-500'
+                                }`}
+                              >
+                                {ORDER_STATUS_LABELS[step]}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Items List */}
+                    <div className="divide-y divide-zinc-100 dark:divide-zinc-800 text-sm">
+                      {order.items.map((item, idx) => {
+                        const matchedProduct = products.find((p) => p.id === item.productId);
+                        return (
+                          <div
+                            key={`${item.productId}-${item.size}-${idx}`}
+                            className="py-2.5 flex flex-wrap items-center justify-between gap-3"
+                          >
+                            <div>
+                              <span className="font-medium text-[#0F172A] dark:text-zinc-100">
+                                {item.name}
+                              </span>
+                              <span className="text-xs text-zinc-500 dark:text-zinc-400 mr-2">
+                                (مقاس <span className="font-mono-num">{item.size}</span> ·{' '}
+                                {item.color} ×{' '}
+                                <span className="font-mono-num">{item.quantity}</span>)
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-3">
+                              {order.status !== 'cancelled' && matchedProduct && (
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectProduct(matchedProduct, true)}
+                                  className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+                                >
+                                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                                  <span>قيّم هذا الحذاء</span>
+                                </button>
+                              )}
+                              <span className="font-mono-num text-zinc-700 dark:text-zinc-300">
+                                {formatEGP(item.price * item.quantity)}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Actions */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                      <a
+                        href={buildWhatsAppLink(
+                          settings.whatsappNumber,
+                          `مرحباً ${settings.storeName}، أريد المتابعة بخصوص طلبي رقم ${order.orderNumber}.`
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                        <span>متابعة الطلب عبر واتساب</span>
+                      </a>
+
+                      <div className="flex flex-wrap items-center gap-4">
+                        {(() => {
+                          const existingReturn = returnsList.find((r) => r.orderId === order.id);
+                          if (existingReturn) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setActiveTab('returns')}
+                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D3A72] dark:text-blue-400 hover:underline cursor-pointer"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>
+                                  مرتجع #{existingReturn.returnNumber} (
+                                  {RETURN_STATUS_LABELS[existingReturn.status]})
+                                </span>
+                              </button>
+                            );
+                          }
+                          if (canAcceptReturns && order.status !== 'cancelled') {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setReturnModalOrder(order)}
+                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D3A72] dark:text-blue-400 hover:underline cursor-pointer"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>طلب استرجاع / استبدال</span>
+                              </button>
+                            );
+                          }
+                          return null;
+                        })()}
+
+                        {order.status === 'pending' && (
+                          <button
+                            type="button"
+                            disabled={cancellingId === order.id}
+                            onClick={() => void handleCancelOrder(order.id)}
+                            className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline cursor-pointer disabled:opacity-50"
+                          >
+                            {cancellingId === order.id ? 'جاري الإلغاء...' : 'إلغاء الطلب'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* Returns & Exchanges Tab */}
+        {activeTab === 'returns' && (
+          <div className="space-y-4">
+            {settings.returnPolicyText && (
+              <div className="glass-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <h2 className="font-display text-sm font-bold text-[#0F172A] dark:text-zinc-100">
+                    سياسة الاسترجاع والاستبدال ({settings.returnWindowDays ?? 14} يوماً)
+                  </h2>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                    {settings.returnPolicyText}
+                  </p>
+                </div>
+                <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 font-mono-num whitespace-nowrap shrink-0">
+                  رسوم شحن المرتجع:{' '}
+                  {Number(settings.returnShippingFee ?? 0) > 0
+                    ? formatEGP(Number(settings.returnShippingFee))
+                    : 'مجانية'}
+                </span>
+              </div>
+            )}
+
+            {!user ? (
+              <div className="glass-card rounded-2xl p-10 text-center text-sm text-zinc-600 dark:text-zinc-400">
+                سجّل الدخول بحساب جوجل لمتابعة طلبات المرتجعات والاستبدال.
+              </div>
+            ) : returnsList.length === 0 ? (
+              <div className="glass-card rounded-2xl p-10 text-center space-y-2">
+                <p className="font-display font-bold text-[#0F172A] dark:text-zinc-100">
+                  لا توجد طلبات مرتجع أو استبدال حالياً
+                </p>
+                <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                  يمكنك تقديم طلب استبدال مقاس أو استرجاع بسهولة من تبويب «طلباتي» بجانب أي طلب.
+                </p>
+              </div>
+            ) : (
+              returnsList.map((ret) => {
+                const stepIdx = RETURN_PROGRESS_STEPS.indexOf(ret.status);
+                return (
+                  <div
+                    key={ret.id}
+                    className="glass-card rounded-2xl p-6 space-y-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-100 dark:border-zinc-800 pb-4">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 text-sm">
+                          <span className="font-mono-num font-bold text-[#0F172A] dark:text-zinc-100">
+                            #{ret.returnNumber}
+                          </span>
+                          <span className="text-zinc-300 dark:text-zinc-700">·</span>
+                          <span className="text-xs font-semibold text-[#1D3A72] dark:text-blue-400">
+                            {RETURN_TYPE_LABELS[ret.requestType]}
+                          </span>
+                          <span className="text-zinc-300 dark:text-zinc-700">·</span>
+                          <span className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-num">
+                            الطلب #{ret.orderNumber}
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                          السبب: {ret.reason} · {formatArabicDate(ret.createdAt)}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-4">
+                        <span
+                          className={`text-xs font-semibold ${
+                            ret.status === 'rejected'
+                              ? 'text-red-600 dark:text-red-400'
+                              : ret.status === 'completed'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-[#1D3A72] dark:text-blue-400'
+                          }`}
+                        >
+                          {RETURN_STATUS_LABELS[ret.status]}
+                        </span>
+                        {ret.requestType === 'refund' && (
+                          <span className="font-mono-num text-sm font-bold text-[#0F172A] dark:text-zinc-100">
+                            {formatEGP(ret.refundAmount)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {ret.status !== 'rejected' && (
+                      <div className="grid grid-cols-4 gap-2">
+                        {RETURN_PROGRESS_STEPS.map((step, idx) => {
+                          const done = stepIdx >= idx;
+                          return (
+                            <div key={step} className="space-y-1.5">
+                              <div
+                                className={`h-1.5 rounded-full ${
+                                  done
+                                    ? 'bg-[#1D3A72] dark:bg-blue-500'
+                                    : 'bg-zinc-200 dark:bg-zinc-800'
+                                }`}
+                              />
+                              <span
+                                className={`block text-[11px] sm:text-xs ${
+                                  done
+                                    ? 'text-[#0F172A] dark:text-zinc-100 font-medium'
+                                    : 'text-zinc-400 dark:text-zinc-500'
+                                }`}
+                              >
+                                {RETURN_STATUS_LABELS[step]}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="text-xs text-zinc-600 dark:text-zinc-400 space-y-1">
+                      {ret.requestType === 'exchange' && ret.requestedSize && (
+                        <p>
+                          المقاس البديل المطلوب:{' '}
+                          <strong className="font-mono-num text-[#0F172A] dark:text-zinc-100">
+                            {ret.requestedSize}
+                          </strong>
+                        </p>
+                      )}
+                      {ret.requestType === 'refund' && (
+                        <p>
+                          طريقة الاسترداد: {REFUND_METHOD_LABELS[ret.refundMethod]}
+                          {ret.refundAccount ? ` (${ret.refundAccount})` : ''}
+                        </p>
+                      )}
+                      {ret.adminNotes && (
+                        <div className="mt-2 p-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-[#0F172A] dark:text-zinc-200">
+                          <span className="font-semibold text-[#1D3A72] dark:text-blue-400">
+                            رد إدارة المتجر:{' '}
+                          </span>
+                          {ret.adminNotes}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                      <a
+                        href={buildWhatsAppLink(
+                          settings.whatsappNumber,
+                          `مرحباً ${settings.storeName}، أريد المتابعة بخصوص طلب المرتجع رقم ${ret.returnNumber} للطلب ${ret.orderNumber}.`
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                        <span>متابعة المرتجع عبر واتساب</span>
+                      </a>
+
+                      {ret.status === 'pending' && (
+                        <button
+                          type="button"
+                          disabled={withdrawingReturnId === ret.id}
+                          onClick={() => void handleWithdrawReturn(ret)}
+                          className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline cursor-pointer disabled:opacity-50"
+                        >
+                          {withdrawingReturnId === ret.id ? 'جاري السحب...' : 'سحب طلب المرتجع'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* Wishlist Tab */}
+        {activeTab === 'wishlist' && (
+          <div>
+            {wishlistProducts.length === 0 ? (
+              <div className="glass-card rounded-2xl p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
+                لم تضف أي أحذية إلى المفضلة بعد.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
+                {wishlistProducts.map((p) => (
+                  <ProductCard key={p.id} product={p} onSelect={onSelectProduct} />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Saved Address Tab */}
+        {activeTab === 'profile' && user && (
+          <form
+            onSubmit={handleSaveProfile}
+            className="glass-card rounded-2xl p-6 max-w-xl space-y-4"
+          >
+            <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-zinc-100">
+              بيانات التوصيل الافتراضية
+            </h2>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
+                رقم الموبايل
+              </label>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                dir="ltr"
+                className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg text-sm text-right font-mono-num focus:outline-none focus:border-[#1D3A72] dark:focus:border-blue-500"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
+                المحافظة
+              </label>
+              <select
+                value={governorate}
+                onChange={(e) => setGovernorate(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg text-sm focus:outline-none focus:border-[#1D3A72] dark:focus:border-blue-500"
+              >
+                {getShippingRegionsList(settings).map((g) => (
+                  <option key={g.name} value={g.name}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
+                العنوان التفصيلي
+              </label>
+              <textarea
+                rows={3}
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg text-sm focus:outline-none focus:border-[#1D3A72] dark:focus:border-blue-500"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingProfile}
+              className="px-6 py-2.5 bg-brown-cta text-white dark:text-[#0B101B] text-sm font-medium rounded-lg hover:bg-zinc-800 dark:hover:bg-zinc-200 cursor-pointer disabled:bg-zinc-400 dark:disabled:bg-zinc-700"
+            >
+              {savingProfile ? 'جاري الحفظ...' : 'حفظ البيانات'}
+            </button>
+          </form>
+        )}
+      </div>
+
+      <ReturnRequestModal
+        order={returnModalOrder}
+        onClose={() => setReturnModalOrder(null)}
+        onCreated={() => setActiveTab('returns')}
+      />
+    </div>
+  );
+};

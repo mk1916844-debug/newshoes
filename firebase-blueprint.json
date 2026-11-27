@@ -1,0 +1,823 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Footwear item sold on the New Shoes storefront with per-size inventory.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Arabic display name of the shoe."
+        },
+        "sku": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Admin-defined product code (SKU)."
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["sneakers", "running", "casual", "classic", "summer", "boots"],
+          "description": "Footwear category identifier."
+        },
+        "price": {
+          "type": "number",
+          "description": "Current selling price in EGP."
+        },
+        "oldPrice": {
+          "type": "number",
+          "description": "Original price before discount (0 if no discount)."
+        },
+        "costPrice": {
+          "type": "number",
+          "description": "Optional wholesale/landed cost per pair in EGP for admin net profit calculations."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1200
+        },
+        "material": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "colors": {
+          "type": "array",
+          "description": "Available color names (max 8)."
+        },
+        "sizes": {
+          "type": "object",
+          "description": "Map of EU size strings (38-46) to non-negative stock integers."
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "isPublished": {
+          "type": "boolean"
+        },
+        "ratingAvg": {
+          "type": "number",
+          "description": "Average star rating from verified customer reviews (0 to 5)."
+        },
+        "reviewCount": {
+          "type": "integer",
+          "description": "Total number of verified customer reviews."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "slug",
+        "category",
+        "price",
+        "oldPrice",
+        "description",
+        "material",
+        "colors",
+        "sizes",
+        "imageUrl",
+        "featured",
+        "isPublished",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer star rating and comment for a shoe product, with verifiedPurchase badge when linked to a confirmed order.",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Linked non-cancelled order ID when verifiedPurchase is true, or empty string for general customer reviews."
+        },
+        "verifiedPurchase": {
+          "type": "boolean"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "rating": {
+          "type": "integer"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Optional short headline summarizing the customer's review."
+        },
+        "fitFeedback": {
+          "type": "string",
+          "enum": ["runs_small", "true_to_size", "runs_large"],
+          "description": "Optional sizing fit feedback reported by the buyer."
+        },
+        "purchasedSize": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "Optional EU shoe size bought in the verified order."
+        },
+        "comment": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "productId",
+        "orderId",
+        "verifiedPurchase",
+        "userId",
+        "userName",
+        "rating",
+        "comment",
+        "createdAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private customer profile, saved delivery details, and wishlist.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "governorate": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "wishlist": {
+          "type": "array",
+          "description": "Saved product IDs (max 50)."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["customer", "admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "photoURL",
+        "phone",
+        "governorate",
+        "address",
+        "wishlist",
+        "role",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order placed on New Shoes with delivery and payment method details.",
+      "type": "object",
+      "properties": {
+        "orderNumber": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "customerEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 30
+        },
+        "governorate": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "address": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 300
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cod", "vodafone_cash", "instapay"]
+        },
+        "paymentReference": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "paymentReceiptUrl": {
+          "type": "string",
+          "maxLength": 260000,
+          "description": "Optional compressed transfer receipt image data URL for Vodafone Cash or InstaPay."
+        },
+        "items": {
+          "type": "array",
+          "description": "Ordered shoe items (1 to 20 items)."
+        },
+        "subtotal": {
+          "type": "number"
+        },
+        "discount": {
+          "type": "number"
+        },
+        "couponCode": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "shippingFee": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "processing", "shipped", "delivered", "cancelled"]
+        },
+        "stockDeducted": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderNumber",
+        "userId",
+        "customerName",
+        "customerEmail",
+        "phone",
+        "governorate",
+        "address",
+        "notes",
+        "paymentMethod",
+        "paymentReference",
+        "items",
+        "subtotal",
+        "discount",
+        "couponCode",
+        "shippingFee",
+        "total",
+        "status",
+        "stockDeducted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Discount coupon managed by the store administrator.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["percent", "fixed"]
+        },
+        "value": {
+          "type": "number"
+        },
+        "minOrder": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "type",
+        "value",
+        "minOrder",
+        "active",
+        "description",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Editable storefront configuration, contact numbers, and payment instructions.",
+      "type": "object",
+      "properties": {
+        "storeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "heroTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "heroSubtitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 300
+        },
+        "announcementText": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "supportPhone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "supportEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "storeAddress": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "freeShippingThreshold": {
+          "type": "number"
+        },
+        "defaultShippingFee": {
+          "type": "number"
+        },
+        "shippingRates": {
+          "type": "object",
+          "description": "Map of governorate or delivery region name to shipping fee in EGP (max 60 regions)."
+        },
+        "codEnabled": {
+          "type": "boolean"
+        },
+        "vodafoneCashNumber": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "instapayHandle": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "paymentInstructions": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "returnsEnabled": {
+          "type": "boolean",
+          "description": "Whether customers can submit return/exchange requests."
+        },
+        "refundsEnabled": {
+          "type": "boolean",
+          "description": "Whether cash/wallet refunds are permitted."
+        },
+        "exchangesEnabled": {
+          "type": "boolean",
+          "description": "Whether size/item exchanges are permitted."
+        },
+        "returnWindowDays": {
+          "type": "integer",
+          "description": "Allowed number of days to request a return or exchange."
+        },
+        "returnShippingFee": {
+          "type": "number",
+          "description": "Return pickup shipping fee in EGP (0 for free returns)."
+        },
+        "returnPolicyText": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Customer-facing return and exchange policy terms."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "storeName",
+        "heroTitle",
+        "heroSubtitle",
+        "announcementText",
+        "whatsappNumber",
+        "supportPhone",
+        "supportEmail",
+        "storeAddress",
+        "freeShippingThreshold",
+        "defaultShippingFee",
+        "codEnabled",
+        "vodafoneCashNumber",
+        "instapayHandle",
+        "paymentInstructions",
+        "updatedAt"
+      ]
+    },
+    "ReturnRequest": {
+      "title": "ReturnRequest",
+      "description": "Customer return or size-exchange request linked to an existing order.",
+      "type": "object",
+      "properties": {
+        "returnNumber": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderNumber": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 30
+        },
+        "requestType": {
+          "type": "string",
+          "enum": ["refund", "exchange"]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "customerNotes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "items": {
+          "type": "array",
+          "description": "Returned shoe items (1 to 20 items)."
+        },
+        "requestedSize": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "refundMethod": {
+          "type": "string",
+          "enum": ["none", "vodafone_cash", "instapay", "store_credit", "cash"]
+        },
+        "refundAccount": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "refundAmount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "received", "completed", "rejected"]
+        },
+        "adminNotes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "stockRestored": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "returnNumber",
+        "orderId",
+        "orderNumber",
+        "userId",
+        "customerName",
+        "phone",
+        "requestType",
+        "reason",
+        "customerNotes",
+        "items",
+        "requestedSize",
+        "refundMethod",
+        "refundAccount",
+        "refundAmount",
+        "status",
+        "adminNotes",
+        "stockRestored",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StockAlert": {
+      "title": "StockAlert",
+      "description": "Customer back-in-stock notification request for an unavailable shoe size.",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "productSku": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "size": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 30
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "notified"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "productId",
+        "productName",
+        "productSku",
+        "size",
+        "userId",
+        "customerName",
+        "phone",
+        "email",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomerNotification": {
+      "title": "CustomerNotification",
+      "description": "Real-time customer notification for order status updates or restocked sizes.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "orderNumber": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "type": {
+          "type": "string",
+          "enum": ["order_status", "stock_alert"]
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "message": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 500
+        },
+        "emailSent": {
+          "type": "boolean"
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "orderId",
+        "orderNumber",
+        "type",
+        "status",
+        "title",
+        "message",
+        "emailSent",
+        "read",
+        "createdAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Explicit admin UID membership document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Publicly browsable footwear catalog; writable only by administrators."
+    },
+    "/products/{productId}/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Customer reviews attached to an existing parent product."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private customer profile and wishlist; accessible only by the owner or admin."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders; customers can create and read their own orders, admins manage fulfillment."
+    },
+    "/returns/{returnId}": {
+      "schema": { "$ref": "#/entities/ReturnRequest" },
+      "description": "Customer return and exchange requests linked to existing orders; managed by administrators."
+    },
+    "/stockAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/StockAlert" },
+      "description": "Customer back-in-stock size notification requests; PII isolated to owner and admin."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/CustomerNotification" },
+      "description": "Real-time customer notifications for order status changes and restock alerts."
+    },
+    "/coupons/{couponId}": {
+      "schema": { "$ref": "#/entities/Coupon" },
+      "description": "Discount coupons keyed by uppercase coupon code; lookup via get, management by admin."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Store-wide editable configuration (texts, contact/WhatsApp, payment numbers, shipping, returns policy)."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator UID allowlist managed exclusively by bootstrapped admins."
+    }
+  }
+}
