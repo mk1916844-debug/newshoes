@@ -14,23 +14,18 @@ import {
   Star,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import {
-  buildWhatsAppLink,
-  createStockAlert,
-  subscribeProductReviews,
-} from '../services/storeService';
+import { buildWhatsAppLink, createStockAlert } from '../services/storeService';
 import {
   ALL_EU_SIZES,
   CATEGORY_LABELS,
   formatEGP,
   getTotalStock,
   type Product,
-  type Review,
   type ShoeCategory,
 } from '../types/store';
+import { CustomerReviews, type CustomerReviewsStats } from './CustomerReviews';
 import { ProductCard } from './ProductCard';
 import { ProductGalleryCarousel } from './ProductGalleryCarousel';
-import { ProductReviewsSection } from './ProductReviewsSection';
 
 interface ProductDetailViewProps {
   product: Product;
@@ -68,7 +63,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const [notifiedSizes, setNotifiedSizes] = useState<string[]>([]);
   const [selectedColor, setSelectedColor] = useState<string>(product.colors?.[0] || 'الافتراضي');
   const [sizeError, setSizeError] = useState(false);
-  const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviewStats, setReviewStats] = useState<CustomerReviewsStats>({
+    avgRating: Number(product.ratingAvg || 0),
+    totalReviews: Number(product.reviewCount || 0),
+  });
   const productImageRef = useRef<HTMLDivElement>(null);
 
   const verifiedOrder = user ? getVerifiedOrderForProduct(product.id) : undefined;
@@ -79,8 +77,12 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     setNotifySize('');
     setNotifiedSizes([]);
     setSizeError(false);
+    setReviewStats({
+      avgRating: Number(product.ratingAvg || 0),
+      totalReviews: Number(product.reviewCount || 0),
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [product.id, product.colors]);
+  }, [product.id]);
 
   useEffect(() => {
     if (userProfile) {
@@ -91,32 +93,12 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     }
   }, [user, userProfile]);
 
-  useEffect(() => {
-    const unsub = subscribeProductReviews(
-      product.id,
-      (list) => setReviews(list),
-      () => setReviews([])
-    );
-    return () => unsub();
-  }, [product.id]);
-
   const isSaved = wishlist.includes(product.id);
   const totalStock = getTotalStock(product.sizes);
   const selectedSizeStock = selectedSize ? Number(product.sizes?.[selectedSize] || 0) : 0;
 
-  const { avgRating, totalReviews } = useMemo(() => {
-    if (reviews.length > 0) {
-      const sum = reviews.reduce((acc, r) => acc + r.rating, 0);
-      return {
-        avgRating: Number((sum / reviews.length).toFixed(1)),
-        totalReviews: reviews.length,
-      };
-    }
-    return {
-      avgRating: Number(product.ratingAvg || 0),
-      totalReviews: Number(product.reviewCount || 0),
-    };
-  }, [reviews, product.ratingAvg, product.reviewCount]);
+  const avgRating = reviewStats.avgRating;
+  const totalReviews = reviewStats.totalReviews;
 
   const { similarProducts, sameCategoryCount } = useMemo(() => {
     const rankCandidate = (a: Product, b: Product) => {
@@ -601,7 +583,14 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           </div>
         </div>
 
-        {/* Similar Products Based on Current Shoe Category (Directly Below Product Details) */}
+        {/* Customer Ratings & Reviews Component (Live Firebase Firestore) */}
+        <CustomerReviews
+          product={product}
+          verifiedOrder={verifiedOrder}
+          onStatsChange={setReviewStats}
+        />
+
+        {/* Similar Products Based on Current Shoe Category */}
         {similarProducts.length > 0 && (
           <section
             id="similar-products-section"
@@ -655,13 +644,6 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </div>
           </section>
         )}
-
-        {/* Customer Star Ratings & Text Comments Section */}
-        <ProductReviewsSection
-          product={product}
-          reviews={reviews}
-          verifiedOrder={verifiedOrder}
-        />
       </div>
     </div>
   );
