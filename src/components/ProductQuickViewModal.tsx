@@ -324,7 +324,7 @@ export const ProductQuickViewModal: React.FC<ProductQuickViewModalProps> = ({
                     }}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-[#1D3A72] dark:text-[#E6C08A] hover:underline whitespace-nowrap cursor-pointer"
                   >
-                    <span>التفاصيل الكاملة و3D</span>
+                    <span>التفاصيل الكاملة</span>
                     <ArrowLeft className="w-3.5 h-3.5" />
                   </button>
                 </div>

@@ -41,7 +41,6 @@ interface ProductDetailViewProps {
   onClearRecentlyViewed?: () => void;
   onBrowseCategory?: (category: ShoeCategory) => void;
   onOpenSizeGuide: () => void;
-  onOpenShowroom3D?: (productId?: string) => void;
 }
 
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
@@ -55,7 +54,6 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   onClearRecentlyViewed,
   onBrowseCategory,
   onOpenSizeGuide,
-  onOpenShowroom3D,
 }) => {
   const {
     products,
@@ -242,17 +240,13 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
         {/* Contiguous PDP Split Module */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-          {/* Sticky 3D Interactive Multi-Angle Product Gallery */}
+          {/* Sticky Multi-Angle Product Gallery */}
           <div className="lg:col-span-7 lg:sticky lg:top-28 space-y-6">
             <ProductGalleryCarousel
               imageUrl={product.imageUrl}
-              model3dUrl={product.model3dUrl}
               productName={product.name}
               material={product.material}
               selectedColor={selectedColor}
-              category={product.category}
-              theme={theme}
-              onOpenShowroom3D={onOpenShowroom3D ? () => onOpenShowroom3D(product.id) : undefined}
               stageRef={productImageRef}
             />
 

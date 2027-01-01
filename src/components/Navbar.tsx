@@ -11,7 +11,6 @@ interface NavbarProps {
   onNavigate: (page: ActivePage) => void;
   onScrollToCatalog: () => void;
   onOpenSizeGuide: () => void;
-  onOpenShowroom3D: () => void;
   onSelectProductById?: (productId: string) => void;
 }
 
@@ -20,7 +19,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onNavigate,
   onScrollToCatalog,
   onOpenSizeGuide,
-  onOpenShowroom3D,
   onSelectProductById,
 }) => {
   const {
@@ -123,14 +121,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                   className="absolute bottom-0 inset-x-0 h-0.5 bg-[#142B57] dark:bg-[#E6C08A] rounded-full"
                 />
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenShowroom3D}
-              className="whitespace-nowrap shrink-0 py-1.5 text-[#1D3A72] dark:text-[#E6C08A] font-semibold hover:opacity-80 transition-opacity cursor-pointer"
-            >
-              استوديو 3D
             </button>
 
             <button

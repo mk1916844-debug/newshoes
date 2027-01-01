@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useMotionValue, useSpring } from 'motion/react';
 import {
-  Box,
   ChevronLeft,
   ChevronRight,
   Image as ImageIcon,
@@ -13,8 +12,6 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { ShoeCategory } from '../types/store';
-import { Shoe3DStage } from './Shoe3DStage';
 import { ShoeImage } from './ShoeImage';
 
 export interface GalleryAngleSlide {
@@ -32,15 +29,11 @@ export interface GalleryAngleSlide {
 
 interface ProductGalleryCarouselProps {
   imageUrl: string;
-  model3dUrl?: string;
   /** Optional additional real product photos; when provided, they are used directly for extra angles */
   galleryImages?: string[];
   productName: string;
   material?: string;
   selectedColor?: string;
-  category?: ShoeCategory;
-  theme?: 'light' | 'dark';
-  onOpenShowroom3D?: () => void;
   /** Forwarded ref to the active visual frame for Fly-to-Cart animation origin */
   stageRef?: React.RefObject<HTMLDivElement | null>;
 }
@@ -50,17 +43,12 @@ const ORBIT_SPRING = { stiffness: 260, damping: 26, mass: 0.55 };
 
 export const ProductGalleryCarousel: React.FC<ProductGalleryCarouselProps> = ({
   imageUrl,
-  model3dUrl,
   galleryImages,
   productName,
   material,
   selectedColor,
-  category = 'sneakers',
-  theme = 'light',
-  onOpenShowroom3D,
   stageRef,
 }) => {
-  const [viewMode, setViewMode] = useState<'photos' | '3d'>('photos');
   const [activeIndex, setActiveIndex] = useState(0);
   const [isAutoPlay, setIsAutoPlay] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
@@ -197,8 +185,8 @@ export const ProductGalleryCarousel: React.FC<ProductGalleryCarouselProps> = ({
       },
       {
         id: 'angle-top',
-        label: 'منظور علوي 3D',
-        caption: 'إسقاط مجسّم يُبرز انسيابية المقدمة واللّسان',
+        label: 'منظور علوي',
+        caption: 'لقطة علوية تُبرز انسيابية المقدمة واللّسان',
         angleDeg: '315°',
         src: primarySrc,
         imageStyle: {
@@ -387,37 +375,14 @@ export const ProductGalleryCarousel: React.FC<ProductGalleryCarouselProps> = ({
     <div className="space-y-4">
       {/* Main 3D Perspective Carousel Stage */}
       <div className="glass-card rounded-2xl p-3 sm:p-4 space-y-3.5">
-        {/* Clean Unboxed Header Row with Real 3D WebGL Mode Switcher */}
+        {/* Gallery Header Row */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-white/75 dark:bg-[#0D1526]/85 border border-[#1D3A72]/14 dark:border-[#E6C08A]/20">
-            <button
-              type="button"
-              onClick={() => setViewMode('photos')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                viewMode === 'photos'
-                  ? 'bg-[#1D3A72] text-white dark:bg-[#E6C08A] dark:text-[#0B101B]'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-white'
-              }`}
-            >
-              <ImageIcon className="w-3.5 h-3.5" />
-              <span>صور الاستوديو</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('3d')}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                viewMode === '3d'
-                  ? 'bg-[#1D3A72] text-white dark:bg-[#E6C08A] dark:text-[#0B101B]'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-white'
-              }`}
-            >
-              <Box className="w-3.5 h-3.5" />
-              <span>تشريح الخامة 3D</span>
-            </button>
-          </div>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-[#1D3A72] text-white dark:bg-[#E6C08A] dark:text-[#0B101B]">
+            <ImageIcon className="w-3.5 h-3.5" />
+            <span>صور الاستوديو</span>
+          </span>
 
-          {viewMode === 'photos' ? (
-            <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setIsAutoPlay((prev) => !prev)}
@@ -477,38 +442,15 @@ export const ProductGalleryCarousel: React.FC<ProductGalleryCarouselProps> = ({
                 <Maximize2 className="w-3.5 h-3.5" />
               </button>
             </div>
-          ) : (
-            <span className="text-[11px] text-zinc-600 dark:text-zinc-400">
-              اسحب 360° · اضغط على أي طبقة للتعرف على الخامة
-            </span>
-          )}
         </div>
 
-        {viewMode === '3d' ? (
-          <div ref={stageRef}>
-            <Shoe3DStage
-              category={category}
-              colorLabel={selectedColor}
-              title={productName}
-              subtitle={material ? `خامة: ${material}` : undefined}
-              referenceImageUrl={imageUrl}
-              model3dUrl={model3dUrl}
-              theme={theme}
-              variant="pdp"
-              defaultTab="layers"
-              defaultCollapsed={false}
-              onOpenShowroom={onOpenShowroom3D}
-            />
-          </div>
-        ) : (
-          <>
-        {/* 3D Spatial Viewport */}
+        {/* Photo Viewport */}
         <div
           ref={stageContainerRef}
           tabIndex={0}
           role="region"
           aria-roledescription="carousel"
-          aria-label={`معرض ثلاثي الأبعاد لحذاء ${productName}`}
+          aria-label={`معرض صور حذاء ${productName}`}
           onKeyDown={handleStageKeyDown}
           onPointerEnter={handlePointerEnter}
           onPointerDown={handlePointerDown}
@@ -709,22 +651,20 @@ export const ProductGalleryCarousel: React.FC<ProductGalleryCarouselProps> = ({
 
         {/* Quiet Single-Line Interaction Hint */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-          <span>اسحب الصورة أو حرّك المؤشر لاستعراض الحذاء بزوايا ثلاثية الأبعاد</span>
+          <span>اسحب الصورة أو حرّك المؤشر لاستعراض زوايا الحذاء</span>
           {selectedColor && (
             <span className="text-zinc-600 dark:text-zinc-300 font-medium truncate">
               اللون المعروض: {selectedColor}
             </span>
           )}
         </div>
-          </>
-        )}
       </div>
 
-      {/* Fullscreen 3D Lightbox Modal */}
+      {/* Fullscreen Lightbox Modal */}
       <AnimatePresence>
         {isLightboxOpen && (
           <motion.div
-            key="gallery-3d-lightbox"
+            key="gallery-lightbox"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
