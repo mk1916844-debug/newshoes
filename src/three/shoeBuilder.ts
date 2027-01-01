@@ -99,15 +99,15 @@ function getLastProfile(category: ShoeCategory): LastProfile {
     return {
       lengthMin: -1.36,
       lengthMax: 1.46,
-      toeSpring: 0.15,
-      outsoleThick: 0.068,
-      heelMidsoleH: 0.44,
-      foreMidsoleH: 0.19,
-      collarHeight: 0.84,
-      collarScoop: 0.19,
-      instepPeak: 0.72,
-      vampDrop: 0.3,
-      toeBoxHeight: 0.24,
+      toeSpring: 0.1,
+      outsoleThick: 0.075,
+      heelMidsoleH: 0.32,
+      foreMidsoleH: 0.16,
+      collarHeight: 0.7,
+      collarScoop: 0.18,
+      instepPeak: 0.58,
+      vampDrop: 0.27,
+      toeBoxHeight: 0.23,
       isBoot: false,
       isClassic: false,
       isRunner: true,
@@ -117,15 +117,15 @@ function getLastProfile(category: ShoeCategory): LastProfile {
   return {
     lengthMin: -1.34,
     lengthMax: 1.42,
-    toeSpring: 0.1,
-    outsoleThick: 0.07,
-    heelMidsoleH: 0.38,
-    foreMidsoleH: 0.2,
-    collarHeight: 0.8,
-    collarScoop: 0.18,
-    instepPeak: 0.68,
-    vampDrop: 0.31,
-    toeBoxHeight: 0.25,
+    toeSpring: 0.08,
+    outsoleThick: 0.075,
+    heelMidsoleH: 0.28,
+    foreMidsoleH: 0.16,
+    collarHeight: 0.66,
+    collarScoop: 0.17,
+    instepPeak: 0.56,
+    vampDrop: 0.28,
+    toeBoxHeight: 0.23,
     isBoot: false,
     isClassic: false,
     isRunner: false,
@@ -149,10 +149,10 @@ function lastHalfWidth(t: number, isClassic = false): number {
   const tc = THREE.MathUtils.clamp(t, 0, 1);
   // Smooth end rounding using super-ellipse taper near t=0 and t=1
   const heelCap = tc < 0.18 ? Math.pow(Math.max(0, Math.sin((tc / 0.18) * (Math.PI / 2))), 0.62) : 1;
-  const toePower = isClassic ? 0.66 : 0.56;
+  const toePower = isClassic ? 0.62 : 0.52;
   const toeCap = tc > 0.72 ? Math.pow(Math.max(0, Math.sin(((1 - tc) / 0.28) * (Math.PI / 2))), toePower) : 1;
 
-  const base = 0.37;
+  const base = 0.39;
   const forefoot = Math.exp(-Math.pow((tc - 0.65) / 0.22, 2)) * (isClassic ? 0.08 : 0.125);
   const archPinch = -Math.exp(-Math.pow((tc - 0.36) / 0.15, 2)) * 0.068;
   const heelTrim = -Math.exp(-Math.pow((tc - 0.08) / 0.15, 2)) * 0.035;
@@ -209,7 +209,7 @@ function upperProfileHeight(t: number, lp: LastProfile): number {
   }
   // Rounded toe box dome dropping cleanly into toe bumper
   const toeT = (tc - 0.72) / 0.28;
-  return Math.max(0.01, lp.vampDrop * Math.pow(Math.max(0, 1 - toeT), 0.56) * (0.94 + lp.toeBoxHeight * 0.2));
+  return Math.max(0.055, lp.vampDrop * Math.pow(Math.max(0, 1 - toeT), 0.56) * (0.94 + lp.toeBoxHeight * 0.2));
 }
 
 /**
@@ -867,14 +867,14 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
       map: upperTextures.colorMap,
       bumpMap: upperTextures.bumpMap,
       bumpScale: finish === 'knit' ? 0.022 : 0.014,
-      roughness: 0.5,
+      roughness: 0.55,
       metalness: 0.02,
-      sheen: 0.45,
+      sheen: 0.4,
       sheenColor: new THREE.Color('#ffffff'),
-      sheenRoughness: 0.55,
-      clearcoat: 0.32,
-      clearcoatRoughness: 0.28,
-      envMapIntensity: 1.15,
+      sheenRoughness: 0.6,
+      clearcoat: 0.22,
+      clearcoatRoughness: 0.38,
+      envMapIntensity: 0.9,
       specularIntensity: 1.0,
       side: THREE.DoubleSide,
     }),
@@ -882,11 +882,11 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
       color: new THREE.Color(colorway.overlayHex),
       bumpMap: upperTextures.bumpMap,
       bumpScale: 0.01,
-      roughness: 0.3,
+      roughness: 0.38,
       metalness: 0.05,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.22,
-      envMapIntensity: 1.2,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.3,
+      envMapIntensity: 0.85,
       side: THREE.DoubleSide,
     }),
     midsole: new THREE.MeshStandardMaterial({
@@ -907,10 +907,11 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
     }),
     accent: new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(colorway.accentHex),
-      roughness: 0.26,
-      metalness: 0.58,
-      clearcoat: 0.4,
-      clearcoatRoughness: 0.18,
+      roughness: 0.38,
+      metalness: 0.08,
+      clearcoat: 0.3,
+      clearcoatRoughness: 0.28,
+      envMapIntensity: 0.9,
       side: THREE.DoubleSide,
     }),
     lace: new THREE.MeshStandardMaterial({
@@ -1144,7 +1145,7 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
         0.56,
         0.995,
         () => 0.0,
-        (u) => 0.28 + Math.sin(u * Math.PI * 0.72) * 0.16,
+        (u) => 0.24 + Math.sin(u * Math.PI * 0.72) * 0.12,
         0.014,
         28,
         10
@@ -1164,7 +1165,7 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
         0.005,
         0.31,
         () => 0.0,
-        (u) => THREE.MathUtils.lerp(0.76, 0.34, Math.pow(u, 1.4)),
+        (u) => THREE.MathUtils.lerp(0.6, 0.28, Math.pow(u, 1.4)),
         0.016,
         20,
         10
@@ -1200,8 +1201,8 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
           side,
           0.22,
           0.62,
-          (u) => THREE.MathUtils.lerp(0.56, 0.24, Math.pow(u, 0.9)) - 0.055,
-          (u) => THREE.MathUtils.lerp(0.68, 0.34, Math.pow(u, 0.9)) + Math.sin(u * Math.PI) * 0.04,
+          (u) => THREE.MathUtils.lerp(0.4, 0.18, Math.pow(u, 0.9)) - 0.04,
+          (u) => THREE.MathUtils.lerp(0.52, 0.28, Math.pow(u, 0.9)) + Math.sin(u * Math.PI) * 0.03,
           0.018,
           24,
           6
@@ -1265,7 +1266,7 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
 
   // Crisp stitched tongue crest patch positioned flush on the top edge of the tongue
   const badgeAnchor = evalUpperSurface(lp.isBoot ? 0.34 : 0.4, 1, 0.98, lp, 0.02);
-  const badgeGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.018, 0.2));
+  const badgeGeo = trackGeo(new THREE.BoxGeometry(0.11, 0.014, 0.15));
   const badgeMaterials = [
     materials.metal,
     materials.metal,
@@ -1275,8 +1276,8 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
     materials.metal,
   ];
   const badgeMesh = new THREE.Mesh(badgeGeo, badgeMaterials);
-  badgeMesh.position.set(badgeAnchor.x - 0.02, badgeAnchor.y + 0.085, 0);
-  badgeMesh.rotation.z = -0.62;
+  badgeMesh.position.set(badgeAnchor.x - 0.012, badgeAnchor.y + 0.045, 0);
+  badgeMesh.rotation.z = -0.5;
   tongueGroup.add(badgeMesh);
 
   root.add(tongueGroup);
@@ -1321,7 +1322,7 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
   if (pairs.length > 0) {
     const p0 = pairs[0];
     const barMid = p0.left.clone().lerp(p0.right, 0.5).add(new THREE.Vector3(0.01, 0.055, 0));
-    const barGeo = trackGeo(buildFlatLaceRibbon(new THREE.CatmullRomCurve3([p0.left, barMid, p0.right]), 0.044, 0.012, 16));
+    const barGeo = trackGeo(buildFlatLaceRibbon(new THREE.CatmullRomCurve3([p0.left, barMid, p0.right]), 0.052, 0.015, 16));
     const barMesh = new THREE.Mesh(barGeo, materials.lace);
     barMesh.castShadow = true;
     lacesGroup.add(barMesh);
@@ -1333,13 +1334,13 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
     const next = pairs[r + 1];
 
     const mid1 = curr.left.clone().lerp(next.right, 0.5).add(new THREE.Vector3(0, 0.06, 0));
-    const strandA = trackGeo(buildFlatLaceRibbon(new THREE.CatmullRomCurve3([curr.left, mid1, next.right]), 0.042, 0.01, 16));
+    const strandA = trackGeo(buildFlatLaceRibbon(new THREE.CatmullRomCurve3([curr.left, mid1, next.right]), 0.05, 0.013, 16));
     const meshA = new THREE.Mesh(strandA, materials.lace);
     meshA.castShadow = true;
     lacesGroup.add(meshA);
 
     const mid2 = curr.right.clone().lerp(next.left, 0.5).add(new THREE.Vector3(0, 0.072, 0));
-    const strandB = trackGeo(buildFlatLaceRibbon(new THREE.CatmullRomCurve3([curr.right, mid2, next.left]), 0.042, 0.01, 16));
+    const strandB = trackGeo(buildFlatLaceRibbon(new THREE.CatmullRomCurve3([curr.right, mid2, next.left]), 0.05, 0.013, 16));
     const meshB = new THREE.Mesh(strandB, materials.lace);
     meshB.castShadow = true;
     lacesGroup.add(meshB);
@@ -1357,9 +1358,9 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
   for (const side of [-1, 1]) {
     const loopCurve = new THREE.CatmullRomCurve3([
       knotPt.clone(),
-      knotPt.clone().add(new THREE.Vector3(0.075, 0.055, side * 0.14)),
-      knotPt.clone().add(new THREE.Vector3(-0.07, 0.065, side * 0.21)),
-      knotPt.clone().add(new THREE.Vector3(-0.09, 0.015, side * 0.09)),
+      knotPt.clone().add(new THREE.Vector3(0.06, 0.045, side * 0.1)),
+      knotPt.clone().add(new THREE.Vector3(-0.055, 0.05, side * 0.15)),
+      knotPt.clone().add(new THREE.Vector3(-0.07, 0.01, side * 0.07)),
       knotPt.clone(),
     ]);
     const loopGeo = trackGeo(buildFlatLaceRibbon(loopCurve, 0.036, 0.009, 20));
@@ -1419,13 +1420,13 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
       materials.overlay.clearcoat = 0.2;
     } else {
       // Smooth full-grain leather (default) — photo-grade semi-gloss like studio shots
-      materials.upper.roughness = 0.42;
+      materials.upper.roughness = 0.52;
       materials.upper.metalness = 0.02;
       materials.upper.sheen = 0.35;
-      materials.upper.clearcoat = 0.38;
-      materials.upper.clearcoatRoughness = 0.32;
+      materials.upper.clearcoat = 0.24;
+      materials.upper.clearcoatRoughness = 0.4;
       materials.upper.bumpScale = 0.008;
-      materials.upper.envMapIntensity = 1.15;
+      materials.upper.envMapIntensity = 0.9;
       materials.overlay.roughness = 0.26;
       materials.overlay.metalness = 0.05;
       materials.overlay.clearcoat = 0.5;

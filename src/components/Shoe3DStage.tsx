@@ -46,7 +46,7 @@ interface CameraPreset {
 }
 
 const CAMERA_PRESETS: CameraPreset[] = [
-  { id: 'hero', label: 'منظور', position: [3.95, 1.42, 3.65], target: [0.02, 0.34, 0] },
+  { id: 'hero', label: 'منظور', position: [3.3, 1.3, 4.3], target: [0.02, 0.3, 0] },
   { id: 'side', label: 'جانبي', position: [0.04, 0.78, 4.45], target: [0.02, 0.34, 0] },
   { id: 'top', label: 'علوي', position: [0.65, 4.35, 1.55], target: [0.02, 0.28, 0] },
   { id: 'rear', label: 'الكعب', position: [-3.75, 1.25, 2.65], target: [-0.04, 0.34, 0] },
@@ -213,7 +213,7 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 0.95;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 3));
     renderer.setSize(width, height, false);
     renderer.shadowMap.enabled = !isSoftwareGl;
@@ -232,14 +232,14 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     const isDarkInit = stateRef.current.theme === 'dark';
     const initialBgHex = isDarkInit ? 0x0f1624 : 0x20293a;
     scene.background = new THREE.Color(initialBgHex);
-    scene.fog = new THREE.FogExp2(initialBgHex, 0.042);
+    scene.fog = new THREE.FogExp2(initialBgHex, 0.022);
 
     // Zero-dependency procedural studio environment map (calibrated intensity so whites never blow out)
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
     if ('environmentIntensity' in scene) {
-      (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.9;
+      (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.65;
     }
     pmremGenerator.dispose();
 
@@ -263,7 +263,7 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     const hemiLight = new THREE.HemisphereLight(
       0xeaf1ff,
       0x182233,
-      0.75
+      0.5
     );
     scene.add(hemiLight);
 
@@ -289,14 +289,14 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     rimLight.position.set(-4.0, 2.8, -3.6);
     scene.add(rimLight);
 
-    const fillLight = new THREE.DirectionalLight(0xd6e4f8, 0.65);
+    const fillLight = new THREE.DirectionalLight(0xd6e4f8, 0.45);
     fillLight.position.set(-3.0, 1.8, 3.6);
     scene.add(fillLight);
 
     const rectLights: THREE.RectAreaLight[] = [];
     if (!isSoftwareGl) {
       RectAreaLightUniformsLib.init();
-      const topSoftbox = new THREE.RectAreaLight(0xfff7ec, 1.6, 5.2, 2.4);
+      const topSoftbox = new THREE.RectAreaLight(0xfff7ec, 1.15, 5.2, 2.4);
       topSoftbox.position.set(0.3, 4.2, 1.2);
       topSoftbox.lookAt(0, 0.5, 0);
       scene.add(topSoftbox);
@@ -334,7 +334,7 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     const shadowPlaneMat = new THREE.MeshBasicMaterial({
       map: contactShadowTex,
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.55,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -443,7 +443,7 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
 
       // Gently lift the shoe cleanly only while exploding so outsole never clips the plinth
       shoePivot.position.y = 0.012 + s.explodeCurrent * 0.56;
-      shadowPlaneMat.opacity = THREE.MathUtils.clamp(0.48 - s.explodeCurrent * 0.24, 0.16, 0.48);
+      shadowPlaneMat.opacity = THREE.MathUtils.clamp(0.55 - s.explodeCurrent * 0.26, 0.18, 0.55);
 
       controls.autoRotate = !isSoftwareGl && s.autoRotate && !s.cameraTransition;
       controls.update();
