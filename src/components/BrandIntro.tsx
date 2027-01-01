@@ -1,24 +1,31 @@
 import React, { useEffect, useRef } from 'react';
 import { ChevronsLeft, Sparkles } from 'lucide-react';
-import { HERO_IMAGE_PATH } from '../data/seedData';
 import { useStore } from '../context/StoreContext';
 
 /**
- * BrandIntro v2 — lightweight cinematic intro (CSS-only animations).
- * Why v2: v1 re-rendered React every 40ms and animated blur/filter +
- * backdrop-blur + a 631KB JPG, which stuttered on real phones.
- * v2 rules:
- *  - Zero setInterval / zero progress state — progress bar is a CSS
- *    scaleX animation (compositor-only, no repaint per frame).
- *  - Only transform + opacity animate (GPU). No filter blur, no
- *    backdrop-filter, no infinite rotations.
- *  - Hero image preloaded at module scope so it never pops in late.
- *  - Total run: 3.6s, then a smooth 0.55s lift into the store.
- *    Click / tap / Esc / Space = skip with the same smooth exit.
- *  - Replays on every full page load (no session-storage gate in App).
+ * BrandIntro v3 — simple, smooth, correctly centered intro.
+ * Lessons from v1/v2 (seen in real screenshots):
+ *  - v2's rectangular photo sat on top of decorative rings and looked
+ *    broken; v3 presents the shoe as a clean framed photo card.
+ *  - The 631KB hero JPG loaded late and popped in; v3 uses a tiny
+ *    19KB WebP crop (/public/intro/shoe.webp) preloaded at module scope.
+ *  - Skip button overlapped the progress bar; v3 stacks them in flow.
+ *  - Only transform/opacity animate (GPU). No intervals, no blur,
+ *    no backdrop-filter, no layout-property animations.
+ *  - Replays on every full page load (gate lives in App, no storage).
+ *  - Total run 3.8s, then a smooth curtain lift into the store.
+ *    Click / tap / Esc / Space / Enter = skip with the same exit.
  */
 
-const DURATION_MS = 3600;
+const DURATION_MS = 3800;
+const INTRO_SHOE = '/intro/shoe.webp';
+
+// Preload at module scope so the photo is ready before first paint.
+if (typeof window !== 'undefined') {
+  const img = new Image();
+  img.src = INTRO_SHOE;
+  img.fetchPriority = 'high';
+}
 
 export const BrandIntro: React.FC<{ onFinish: () => void; leaving?: boolean }> = ({ onFinish, leaving }) => {
   const { settings } = useStore();
@@ -52,16 +59,12 @@ export const BrandIntro: React.FC<{ onFinish: () => void; leaving?: boolean }> =
       onClick={finish}
       className={`brand-intro ${leaving ? 'bi-leaving' : ''} fixed inset-0 z-[100] overflow-hidden cursor-pointer select-none`}
     >
-      {/* top gold hairline */}
       <div aria-hidden="true" className="bi-hairline" />
+      <span aria-hidden="true" className="bi-dust" style={{ left: '14%', top: '22%', width: 4, height: 4 }} />
+      <span aria-hidden="true" className="bi-dust bi-dust-2" style={{ left: '84%', top: '30%', width: 3, height: 3 }} />
+      <span aria-hidden="true" className="bi-dust bi-dust-3" style={{ left: '72%', top: '70%', width: 5, height: 5 }} />
 
-      {/* drifting gold dust (transform-only) */}
-      <span aria-hidden="true" className="bi-dust" style={{ left: '12%', top: '24%', width: 4, height: 4 }} />
-      <span aria-hidden="true" className="bi-dust bi-dust-2" style={{ left: '82%', top: '20%', width: 3, height: 3 }} />
-      <span aria-hidden="true" className="bi-dust bi-dust-3" style={{ left: '74%', top: '66%', width: 5, height: 5 }} />
-      <span aria-hidden="true" className="bi-dust bi-dust-4" style={{ left: '18%', top: '72%', width: 3, height: 3 }} />
-
-      <div className="relative h-full flex flex-col items-center justify-center px-6 text-center">
+      <div className="bi-inner">
         <p className="bi-eyebrow" dir="ltr">
           <Sparkles className="w-3.5 h-3.5 inline-block -mt-0.5" /> Premium Footwear · Egypt
         </p>
@@ -71,7 +74,7 @@ export const BrandIntro: React.FC<{ onFinish: () => void; leaving?: boolean }> =
             ch === ' ' ? (
               <span key={i} className="inline-block w-[0.35em]" aria-hidden="true" />
             ) : (
-              <span key={i} className="bi-letter" style={{ animationDelay: `${0.35 + i * 0.07}s` }}>
+              <span key={i} className="bi-letter" style={{ animationDelay: `${0.3 + i * 0.06}s` }}>
                 {ch}
               </span>
             )
@@ -85,19 +88,18 @@ export const BrandIntro: React.FC<{ onFinish: () => void; leaving?: boolean }> =
         </div>
 
         <div className="bi-shoe-wrap">
-          <div aria-hidden="true" className="bi-ring" />
-          <div aria-hidden="true" className="bi-ring bi-ring-dashed" />
-          <img
-            src={HERO_IMAGE_PATH}
-            alt=""
-            aria-hidden="true"
-            referrerPolicy="no-referrer"
-            draggable={false}
-            decoding="async"
-            className="bi-shoe"
-          />
-          <div aria-hidden="true" className="bi-shine" />
-          <div aria-hidden="true" className="bi-shadow" />
+          <div aria-hidden="true" className="bi-shoe-card">
+            <img
+              src={INTRO_SHOE}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              decoding="async"
+              fetchPriority="high"
+              className="bi-shoe"
+            />
+            <div aria-hidden="true" className="bi-shine" />
+          </div>
         </div>
 
         <p className="bi-tagline">{tagline}</p>
@@ -108,23 +110,22 @@ export const BrandIntro: React.FC<{ onFinish: () => void; leaving?: boolean }> =
           ))}
         </div>
 
-        <div className="bi-progress">
-          <div className="bi-bar" dir="ltr">
+        <div className="bi-footer">
+          <div className="bi-bar" dir="ltr" aria-hidden="true">
             <div className="bi-fill" />
           </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              finish();
+            }}
+            className="bi-skip"
+          >
+            <span>تخطي الانترو</span>
+            <ChevronsLeft className="w-3.5 h-3.5" />
+          </button>
         </div>
-
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            finish();
-          }}
-          className="bi-skip"
-        >
-          <span>تخطي الانترو</span>
-          <ChevronsLeft className="w-3.5 h-3.5" />
-        </button>
       </div>
     </div>
   );
