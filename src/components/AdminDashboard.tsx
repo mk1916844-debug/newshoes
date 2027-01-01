@@ -98,7 +98,6 @@ export const AdminDashboard: React.FC = () => {
   const {
     adminSession,
     loginAdminPortal,
-    loginAdminWithOwnerGoogle,
     logoutAdminPortal,
     user,
     signInWithGoogle,
@@ -110,52 +109,14 @@ export const AdminDashboard: React.FC = () => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [usingCustomCredentials, setUsingCustomCredentials] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
-
-  const [serverBackendAvailable, setServerBackendAvailable] = useState(true);
-  const [emailStatus, setEmailStatus] = useState<{ configured: boolean; provider: string }>({
+  const [testEmailTo, setTestEmailTo] = useState('');
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [emailStatus] = useState<{ configured: boolean; provider: string }>({
     configured: false,
     provider: 'none',
   });
-  const [testEmailTo, setTestEmailTo] = useState('');
-  const [sendingTestEmail, setSendingTestEmail] = useState(false);
-
-  useEffect(() => {
-    fetch('/api/admin/status')
-      .then((res) => {
-        const contentType = res.headers.get('content-type') || '';
-        if (!res.ok || !contentType.includes('application/json')) {
-          setServerBackendAvailable(false);
-          return null;
-        }
-        setServerBackendAvailable(true);
-        return res.json();
-      })
-      .then(
-        (
-          data: {
-            usingCustomCredentials?: boolean;
-            emailConfigured?: boolean;
-            emailProvider?: string;
-          } | null
-        ) => {
-          if (data) {
-            if (typeof data.usingCustomCredentials === 'boolean') {
-              setUsingCustomCredentials(data.usingCustomCredentials);
-            }
-            setEmailStatus({
-              configured: Boolean(data.emailConfigured),
-              provider: data.emailProvider || 'none',
-            });
-          }
-        }
-      )
-      .catch(() => {
-        setServerBackendAvailable(false);
-      });
-  }, [adminSession.authenticated]);
 
   // Dashboard Tabs & Live Data
   const [activeTab, setActiveTab] = useState<AdminTab>('orders');
@@ -726,7 +687,7 @@ export const AdminDashboard: React.FC = () => {
   const modalInputClass =
     'w-full px-3.5 py-2 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg text-sm placeholder:text-zinc-400 focus:outline-none focus:border-[#1D3A72] dark:focus:border-[#E6C08A]';
 
-  // Dedicated Admin Login Screen (Username: newshoes2026 + Password)
+  // Dedicated Admin Login Screen (username + password only, no server, no Google)
   if (!adminSession.authenticated) {
     return (
       <div className="py-14 lg:py-20">
@@ -744,130 +705,61 @@ export const AdminDashboard: React.FC = () => {
               </p>
             </div>
 
-            {usingCustomCredentials && (
-              <div className="text-xs text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-lg px-3.5 py-3 leading-relaxed">
-                تنبيه: تم تعيين بيانات دخول مخصصة في إعدادات المتغيرات (Secrets) للخادم (
-                <span className="font-mono-num font-semibold">ADMIN_USERNAME</span> /{' '}
-                <span className="font-mono-num font-semibold">ADMIN_PASSWORD</span>). استخدم كلمة
-                المرور التي قمت بحفظها في Secrets، أو احذفها من Secrets للعودة إلى بيانات الدخول
-                الافتراضية.
+            <form onSubmit={handleAdminLogin} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
+                  اسم المستخدم
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="newshoes2026"
+                  dir="ltr"
+                  className={`${inputClass} text-right font-mono-num`}
+                />
               </div>
-            )}
 
-            {!serverBackendAvailable ? (
-              <div className="space-y-4">
-                <p className="text-xs text-zinc-600 dark:text-zinc-300 bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3.5 py-3 leading-relaxed text-center">
-                  تسجيل الدخول المحمي بحساب مالك المتجر على Google يمنحك صلاحية كاملة ومباشرة لإدارة
-                  المنتجات والطلبات وقاعدة بيانات Firebase.
-                </p>
-
-                {loginError && (
-                  <p className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg px-3.5 py-2.5 leading-relaxed">
-                    {loginError}
-                  </p>
-                )}
-
-                <button
-                  type="button"
-                  disabled={loggingIn}
-                  onClick={async () => {
-                    setLoginError('');
-                    setLoggingIn(true);
-                    const res = await loginAdminWithOwnerGoogle();
-                    setLoggingIn(false);
-                    if (!res.ok) {
-                      setLoginError(res.error || 'تعذر تسجيل الدخول بحساب المالك.');
-                    }
-                  }}
-                  className="w-full py-3 px-4 bg-brown-cta text-white dark:text-[#0B101B] text-sm font-semibold rounded-lg hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:bg-zinc-400 dark:disabled:bg-zinc-700 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <LogIn className="w-4 h-4" />
-                  <span>{loggingIn ? 'جاري التحقق...' : 'دخول مباشر بحساب مالك المتجر (Google)'}</span>
-                </button>
-              </div>
-            ) : (
-              <>
-                <form onSubmit={handleAdminLogin} className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
-                      اسم المستخدم
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder="newshoes2026"
-                      dir="ltr"
-                      className={`${inputClass} text-right font-mono-num`}
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
-                      كلمة المرور
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••••••"
-                        dir="ltr"
-                        className={`${inputClass} pl-10 text-right font-mono-num`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                        className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-zinc-100 cursor-pointer"
-                      >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  {loginError && (
-                    <p className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg px-3.5 py-2.5 leading-relaxed">
-                      {loginError}
-                    </p>
-                  )}
-
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
+                  كلمة المرور
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    dir="ltr"
+                    className={`${inputClass} pl-10 text-right font-mono-num`}
+                  />
                   <button
-                    type="submit"
-                    disabled={loggingIn}
-                    className="w-full py-3 bg-brown-cta text-white dark:text-[#0B101B] text-sm font-semibold rounded-lg hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:bg-zinc-400 dark:disabled:bg-zinc-700 transition-colors cursor-pointer"
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-zinc-100 cursor-pointer"
                   >
-                    {loggingIn ? 'جاري التحقق...' : 'دخول إلى لوحة التحكم'}
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
-                </form>
-
-                <div className="relative flex items-center py-1">
-                  <div className="flex-1 border-t border-zinc-200 dark:border-zinc-800" />
-                  <span className="px-3 text-xs text-zinc-500 dark:text-zinc-400">أو</span>
-                  <div className="flex-1 border-t border-zinc-200 dark:border-zinc-800" />
                 </div>
+              </div>
 
-                <button
-                  type="button"
-                  disabled={loggingIn}
-                  onClick={async () => {
-                    setLoginError('');
-                    setLoggingIn(true);
-                    const res = await loginAdminWithOwnerGoogle();
-                    setLoggingIn(false);
-                    if (!res.ok) {
-                      setLoginError(res.error || 'تعذر تسجيل الدخول بحساب المالك.');
-                    }
-                  }}
-                  className="w-full py-2.5 px-4 glass-chip rounded-lg text-sm font-semibold text-[#0F172A] dark:text-zinc-100 hover:border-[#1D3A72] dark:hover:border-[#E6C08A] transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <LogIn className="w-4 h-4 text-[#1D3A72] dark:text-[#E6C08A]" />
-                  <span>دخول مباشر بحساب مالك المتجر (Google)</span>
-                </button>
-              </>
-            )}
+              {loginError && (
+                <p className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg px-3.5 py-2.5 leading-relaxed">
+                  {loginError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={loggingIn}
+                className="w-full py-3 bg-brown-cta text-white dark:text-[#0B101B] text-sm font-semibold rounded-lg hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:bg-zinc-400 dark:disabled:bg-zinc-700 transition-colors cursor-pointer"
+              >
+                {loggingIn ? 'جاري التحقق...' : 'دخول إلى لوحة التحكم'}
+              </button>
+            </form>
           </div>
         </div>
       </div>

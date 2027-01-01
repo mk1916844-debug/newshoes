@@ -102,7 +102,6 @@ interface StoreContextValue {
   refreshUserProfile: () => Promise<void>;
   adminSession: AdminSession;
   loginAdminPortal: (username: string, password: string) => Promise<{ ok: boolean; error?: string }>;
-  loginAdminWithOwnerGoogle: () => Promise<{ ok: boolean; error?: string }>;
   logoutAdminPortal: () => Promise<void>;
   toasts: ToastMessage[];
   showToast: (text: string, type?: ToastMessage['type']) => void;
@@ -114,6 +113,10 @@ const StoreContext = createContext<StoreContextValue | undefined>(undefined);
 const CART_STORAGE_KEY = 'new_shoes_cart_v1';
 const WISHLIST_STORAGE_KEY = 'new_shoes_wishlist_v1';
 const THEME_STORAGE_KEY = 'new_shoes_theme';
+
+// Admin portal credentials (client-side check; username + SHA-256 of password)
+const ADMIN_USERNAME = 'newshoes2026';
+const ADMIN_PASSWORD_SHA256 = '6400d5e67ab4372bd6248c422cd4009eb670e4c1ca7996a2843ef3ebeca38408';
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -177,6 +180,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     username: null,
     token: null,
   });
+  const adminFailuresRef = useRef(0);
+  const adminLockUntilRef = useRef(0);
 
   const showToast = useCallback((text: string, type: ToastMessage['type'] = 'success') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -668,92 +673,39 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const loginAdminPortal = useCallback(
     async (username: string, password: string): Promise<{ ok: boolean; error?: string }> => {
-      try {
-        const res = await fetch('/api/admin/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, password }),
-        });
-        const contentType = res.headers.get('content-type') || '';
-        if (!contentType.includes('application/json')) {
-          return {
-            ok: false,
-            error:
-              'الموقع يعمل على استضافة مجانية بدون خادم خلفي؛ استخدم زر «دخول مباشر بحساب مالك المتجر (Google)» للدخول الآمن.',
-          };
-        }
-        const data = (await res.json()) as {
-          authenticated?: boolean;
-          username?: string;
-          token?: string;
-          error?: string;
-        };
-        if (!res.ok || !data.authenticated || !data.token) {
-          return { ok: false, error: data.error || 'بيانات الدخول غير صحيحة.' };
-        }
-        setAdminSession({
-          authenticated: true,
-          username: data.username || username,
-          token: data.token,
-        });
-        showToast('تم تسجيل الدخول إلى لوحة الإدارة بنجاح');
-        return { ok: true };
-      } catch {
-        return {
-          ok: false,
-          error:
-            'تعذر الاتصال بخادم التحقق. يمكنك استخدام زر «دخول مباشر بحساب مالك المتجر (Google)».',
-        };
+      if (Date.now() < adminLockUntilRef.current) {
+        return { ok: false, error: 'تم تجاوز عدد محاولات الدخول المسموح بها. جرّب تاني بعد دقيقة.' };
       }
+      const userOk = username.trim().toLowerCase() === ADMIN_USERNAME.toLowerCase();
+      let passOk = false;
+      try {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password));
+        const hex = Array.from(new Uint8Array(digest))
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
+        passOk = hex === ADMIN_PASSWORD_SHA256;
+      } catch {
+        passOk = false;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      if (!userOk || !passOk) {
+        adminFailuresRef.current += 1;
+        if (adminFailuresRef.current >= 5) {
+          adminLockUntilRef.current = Date.now() + 60_000;
+          adminFailuresRef.current = 0;
+        }
+        return { ok: false, error: 'بيانات الدخول غير صحيحة. تأكد من اسم المستخدم وكلمة المرور.' };
+      }
+      adminFailuresRef.current = 0;
+      setAdminSession({ authenticated: true, username: ADMIN_USERNAME, token: 'portal-session' });
+      showToast('تم تسجيل الدخول إلى لوحة الإدارة بنجاح');
+      return { ok: true };
     },
     [showToast]
   );
 
-  const loginAdminWithOwnerGoogle = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
-    try {
-      let activeUser = auth.currentUser;
-      if (!activeUser) {
-        const result = await signInWithPopup(auth, googleProvider);
-        activeUser = result.user;
-      }
-      const profile = await ensureUserProfile(activeUser);
-      setUserProfile(profile);
-      const email = (activeUser.email || '').toLowerCase();
-      const isAuthorizedOwner =
-        (activeUser.emailVerified &&
-          (email === 'mk1916844@gmail.com' || email === 'newshoes2026@newshoes.store')) ||
-        profile.role === 'admin';
-
-      if (!isAuthorizedOwner) {
-        return {
-          ok: false,
-          error: 'هذا الحساب غير مصرح له بإدارة المتجر. يرجى تسجيل الدخول بحساب مالك المتجر.',
-        };
-      }
-
-      setAdminSession({
-        authenticated: true,
-        username: activeUser.email || activeUser.displayName || 'owner',
-        token: 'firebase-owner-session',
-      });
-      showToast('تم فتح لوحة الإدارة بحساب المالك بنجاح');
-      return { ok: true };
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : '';
-      if (msg.includes('popup-closed-by-user')) {
-        return { ok: false, error: 'تم إلغاء نافذة تسجيل الدخول.' };
-      }
-      return { ok: false, error: 'تعذر التحقق من حساب المالك عبر Google. حاول مرة أخرى.' };
-    }
-  }, [showToast]);
-
   const logoutAdminPortal = useCallback(async () => {
     setAdminSession({ authenticated: false, username: null, token: null });
-    try {
-      await fetch('/api/admin/logout', { method: 'POST' });
-    } catch {
-      // Ignore network errors on logout
-    }
     showToast('تم إغلاق جلسة الإدارة', 'info');
   }, [showToast]);
 
@@ -799,7 +751,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     refreshUserProfile,
     adminSession,
     loginAdminPortal,
-    loginAdminWithOwnerGoogle,
     logoutAdminPortal,
     toasts,
     showToast,
