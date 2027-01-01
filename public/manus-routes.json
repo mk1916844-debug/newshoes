@@ -1,0 +1,15 @@
+{
+  "routes": [
+    {
+      "path": "/",
+      "title": "New Shoes | متجر الأحذية العصرية",
+      "entry": true
+    },
+    {
+      "path": "/admin",
+      "title": "لوحة الإدارة",
+      "entry": true,
+      "noindex": true
+    }
+  ]
+}
