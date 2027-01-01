@@ -120,7 +120,7 @@ service cloud.firestore {
       return data.keys().hasAll([
           'uid', 'displayName', 'email', 'photoURL',
           'phone', 'governorate', 'address', 'wishlist',
-          'role', 'createdAt', 'updatedAt'
+          'role', 'loyaltyPoints', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
           'uid', 'displayName', 'email', 'photoURL',
@@ -137,6 +137,7 @@ service cloud.firestore {
         data.wishlist is list && data.wishlist.size() <= 50 &&
         (data.wishlist.size() == 0 || (data.wishlist[0] is string && data.wishlist[0].size() <= 128)) &&
         data.role in ['customer', 'admin'] &&
+        (!('loyaltyPoints' in data) || (data.loyaltyPoints is int && data.loyaltyPoints >= 0 && data.loyaltyPoints <= 1000000)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -147,6 +148,7 @@ service cloud.firestore {
           'phone', 'governorate', 'address', 'notes',
           'paymentMethod', 'paymentReference', 'items',
           'subtotal', 'discount', 'couponCode', 'shippingFee', 'total',
+          'loyaltyRedeemed', 'loyaltyEarned',
           'status', 'stockDeducted', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
@@ -173,6 +175,8 @@ service cloud.firestore {
         data.couponCode is string && data.couponCode.size() <= 40 &&
         data.shippingFee is number && data.shippingFee >= 0 && data.shippingFee <= 10000 &&
         data.total is number && data.total >= 0 && data.total <= 5000000 &&
+        (!('loyaltyRedeemed' in data) || (data.loyaltyRedeemed is int && data.loyaltyRedeemed >= 0 && data.loyaltyRedeemed <= 1000000)) &&
+        (!('loyaltyEarned' in data) || (data.loyaltyEarned is int && data.loyaltyEarned >= 0 && data.loyaltyEarned <= 1000000)) &&
         data.status in ['pending', 'processing', 'shipped', 'delivered', 'cancelled'] &&
         data.stockDeducted is bool &&
         data.createdAt is timestamp &&
@@ -424,10 +428,10 @@ service cloud.firestore {
         (
           (isOwner(userId) && incoming().role == existing().role &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'photoURL', 'phone', 'governorate', 'address', 'wishlist', 'updatedAt'
+              'displayName', 'photoURL', 'phone', 'governorate', 'address', 'wishlist', 'loyaltyPoints', 'updatedAt'
             ])) ||
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'displayName', 'photoURL', 'phone', 'governorate', 'address', 'wishlist', 'role', 'updatedAt'
+            'displayName', 'photoURL', 'phone', 'governorate', 'address', 'wishlist', 'role', 'loyaltyPoints', 'updatedAt'
           ]))
         );
       allow delete: if isVerifiedUser() && isValidId(userId) && isAdmin();
@@ -622,6 +626,44 @@ service cloud.firestore {
     }
 
     // Trusted Admin Roster
+    // Abandoned Carts (owner writes own cart, admin follows up via WhatsApp)
+    function isValidAbandonedCart(data) {
+      return data.keys().hasAll([
+          'userId', 'phone', 'customerName', 'items', 'subtotal', 'status', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'phone', 'customerName', 'items', 'subtotal', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 30 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 20 &&
+        data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 5000000 &&
+        data.status in ['pending', 'recovered', 'dismissed'] &&
+        data.updatedAt is timestamp &&
+        (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    match /abandonedCarts/{cartId} {
+      allow get: if isSignedIn() && isValidId(cartId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser() && isValidId(cartId) &&
+        isValidAbandonedCart(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending';
+      allow update: if isVerifiedUser() && isValidId(cartId) &&
+        (
+          (existing().userId == request.auth.uid &&
+            isValidAbandonedCart(incoming()) &&
+            incoming().userId == existing().userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'customerName', 'items', 'subtotal', 'status', 'updatedAt'])) ||
+          (isAdmin() &&
+            incoming().userId == existing().userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(cartId) && isAdmin();
+    }
+
     match /admins/{adminUid} {
       allow get: if isSignedIn() && isValidId(adminUid) && (isOwner(adminUid) || isBootstrappedAdmin());
       allow list: if isBootstrappedAdmin();

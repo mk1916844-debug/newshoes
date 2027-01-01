@@ -4,6 +4,7 @@ import { AccountOrdersView } from './components/AccountOrdersView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AmbientGlassBackdrop } from './components/AmbientGlassBackdrop';
 import { BrandIntro } from './components/BrandIntro';
+import { AbandonedCartReminder } from './components/AbandonedCartReminder';
 import { CartDrawer } from './components/CartDrawer';
 import { CategoryShowcase } from './components/CategoryShowcase';
 import { CheckoutView } from './components/CheckoutView';
@@ -421,6 +422,8 @@ const StorefrontShell: React.FC = () => {
           liftAboveMobileBar={activePage === 'product' && Boolean(selectedProduct)}
         />
       )}
+
+      <AbandonedCartReminder />
 
       <ToastContainer />
       </div>

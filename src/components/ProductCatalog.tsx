@@ -31,7 +31,7 @@ interface ProductCatalogProps {
   onSearchChange?: (query: string) => void;
 }
 
-type SortOption = 'best_selling' | 'newest' | 'price_asc';
+type SortOption = 'best_selling' | 'newest' | 'price_asc' | 'price_desc';
 
 const SORT_OPTIONS: {
   id: SortOption;
@@ -41,6 +41,7 @@ const SORT_OPTIONS: {
   { id: 'best_selling', label: 'الأكثر مبيعاً', icon: Flame },
   { id: 'newest', label: 'الأحدث', icon: Clock },
   { id: 'price_asc', label: 'السعر (من الأقل للأعلى)', icon: ArrowUpNarrowWide },
+  { id: 'price_desc', label: 'السعر (من الأعلى للأقل)', icon: ArrowUpNarrowWide },
 ];
 
 const CATEGORIES: (ShoeCategory | 'all')[] = [
@@ -82,6 +83,9 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
   const [internalCategory, setInternalCategory] = useState<ShoeCategory | 'all'>('all');
   const [selectedSize, setSelectedSize] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortOption>('best_selling');
+  const [selectedColor, setSelectedColor] = useState<string>('all');
+  const [selectedMaterial, setSelectedMaterial] = useState<string>('all');
+  const [maxPrice, setMaxPrice] = useState<string>('');
 
   const searchQuery = controlledSearch ?? internalSearch;
   const setSearchQuery = (val: string) => {
@@ -101,6 +105,18 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     }
   };
 
+  const availableColors = useMemo(() => {
+    const set = new Set<string>();
+    products.forEach((p) => (p.colors || []).forEach((c) => c.trim() && set.add(c.trim())));
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ar'));
+  }, [products]);
+
+  const availableMaterials = useMemo(() => {
+    const set = new Set<string>();
+    products.forEach((p) => p.material?.trim() && set.add(p.material.trim()));
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ar'));
+  }, [products]);
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const indexedList = products
@@ -108,6 +124,9 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       .filter(({ product: p }) => {
         if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
         if (selectedSize !== 'all' && !(Number(p.sizes?.[selectedSize] || 0) > 0)) return false;
+        if (selectedColor !== 'all' && !(p.colors || []).some((c) => c.trim() === selectedColor)) return false;
+        if (selectedMaterial !== 'all' && (p.material || '').trim() !== selectedMaterial) return false;
+        if (maxPrice && Number(maxPrice) > 0 && p.price > Number(maxPrice)) return false;
         if (q) {
           const hay = `${p.name} ${p.sku || ''} ${p.description} ${p.material} ${CATEGORY_LABELS[p.category]} ${(p.colors || []).join(' ')}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -118,6 +137,8 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     const sorted = [...indexedList];
     if (sortBy === 'price_asc') {
       sorted.sort((a, b) => a.product.price - b.product.price || a.originalIndex - b.originalIndex);
+    } else if (sortBy === 'price_desc') {
+      sorted.sort((a, b) => b.product.price - a.product.price || a.originalIndex - b.originalIndex);
     } else if (sortBy === 'newest') {
       sorted.sort((a, b) => {
         const timeDiff = getMillis(b.product.createdAt) - getMillis(a.product.createdAt);
@@ -134,15 +155,23 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       });
     }
     return sorted.map((entry) => entry.product);
-  }, [products, searchQuery, selectedCategory, selectedSize, sortBy]);
+  }, [products, searchQuery, selectedCategory, selectedSize, selectedColor, selectedMaterial, maxPrice, sortBy]);
 
   const hasActiveFilters =
-    searchQuery.trim() !== '' || selectedCategory !== 'all' || selectedSize !== 'all';
+    searchQuery.trim() !== '' ||
+    selectedCategory !== 'all' ||
+    selectedSize !== 'all' ||
+    selectedColor !== 'all' ||
+    selectedMaterial !== 'all' ||
+    maxPrice !== '';
 
   const resetFilters = () => {
     setSearchQuery('');
     setSelectedCategory('all');
     setSelectedSize('all');
+    setSelectedColor('all');
+    setSelectedMaterial('all');
+    setMaxPrice('');
     setSortBy('best_selling');
   };
 
@@ -274,6 +303,47 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <select
+                  value={selectedColor}
+                  onChange={(e) => setSelectedColor(e.target.value)}
+                  aria-label="تصفية حسب اللون"
+                  className="glass-chip rounded-xl px-3 py-2 text-sm text-[#0F172A] dark:text-zinc-100 focus:outline-none focus:border-[#1D3A72] cursor-pointer"
+                >
+                  <option value="all">كل الألوان</option>
+                  {availableColors.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <select
+                  value={selectedMaterial}
+                  onChange={(e) => setSelectedMaterial(e.target.value)}
+                  aria-label="تصفية حسب الخامة"
+                  className="glass-chip rounded-xl px-3 py-2 text-sm text-[#0F172A] dark:text-zinc-100 focus:outline-none focus:border-[#1D3A72] cursor-pointer"
+                >
+                  <option value="all">كل الخامات</option>
+                  {availableMaterials.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  value={maxPrice}
+                  onChange={(e) => setMaxPrice(e.target.value)}
+                  placeholder="أقصى سعر (ج.م)"
+                  aria-label="أقصى سعر"
+                  className="w-36 glass-chip rounded-xl px-3 py-2 text-sm text-[#0F172A] dark:text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-[#1D3A72] font-mono-num"
+                />
               </div>
             </div>
           </div>

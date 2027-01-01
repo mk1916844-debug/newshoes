@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CheckCircle2,
   CreditCard,
+  Sparkles,
   ExternalLink,
   ImagePlus,
   Loader2,
@@ -15,12 +16,14 @@ import {
   Truck,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { buildWhatsAppLink, createOrder, updateUserProfile } from '../services/storeService';
+import { adjustLoyaltyPoints, buildWhatsAppLink, createOrder, updateUserProfile } from '../services/storeService';
 import {
   formatEGP,
   getShippingFeeForRegion,
   getShippingRegionsList,
   PAYMENT_METHOD_LABELS,
+  calcLoyaltyDiscount,
+  calcLoyaltyEarned,
   type Coupon,
   type Order,
   type PaymentMethod,
@@ -85,6 +88,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [paymentReceiptUrl, setPaymentReceiptUrl] = useState('');
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const receiptInputRef = useRef<HTMLInputElement>(null);
+  const [useLoyalty, setUseLoyalty] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorText, setErrorText] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<{
@@ -150,7 +154,11 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
 
   const shippingRegions = useMemo(() => getShippingRegionsList(settings), [settings]);
 
-  const netSubtotal = Math.max(0, cartSubtotal - discount);
+  const availablePoints = Math.max(0, Math.floor(Number(userProfile?.loyaltyPoints || 0)));
+  const loyaltyDiscount = useLoyalty ? Math.min(calcLoyaltyDiscount(availablePoints), Math.max(0, cartSubtotal - discount)) : 0;
+  const loyaltyPointsUsed = loyaltyDiscount > 0 ? Math.ceil(loyaltyDiscount) : 0;
+
+  const netSubtotal = Math.max(0, cartSubtotal - discount - loyaltyDiscount);
   const rawShippingFee = getShippingFeeForRegion(governorate, settings);
   const freeShippingApplied =
     settings.freeShippingThreshold > 0 && netSubtotal >= settings.freeShippingThreshold;
@@ -288,6 +296,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       '',
       `المجموع الفرعي: ${formatEGP(cartSubtotal)}`,
       appliedCoupon ? `الخصم (${appliedCoupon.code}): - ${formatEGP(discount)}` : '',
+      loyaltyDiscount > 0 ? `خصم نقاط الولاء (${loyaltyPointsUsed} نقطة): - ${formatEGP(loyaltyDiscount)}` : '',
       `الشحن (${governorate}): ${shippingFee === 0 ? 'مجاني' : formatEGP(shippingFee)}`,
       `الإجمالي النهائي: ${formatEGP(total)}`,
     ].filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''));
@@ -307,6 +316,8 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     cartSubtotal,
     appliedCoupon,
     discount,
+    loyaltyDiscount,
+    loyaltyPointsUsed,
     shippingFee,
     total,
   ]);
@@ -339,6 +350,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
         '',
         `المجموع الفرعي: ${formatEGP(cartSubtotal)}`,
         appliedCoupon ? `الخصم (${appliedCoupon.code}): - ${formatEGP(discount)}` : '',
+      loyaltyDiscount > 0 ? `خصم نقاط الولاء (${loyaltyPointsUsed} نقطة): - ${formatEGP(loyaltyDiscount)}` : '',
         `الشحن (${governorate}): ${shippingFee === 0 ? 'مجاني' : formatEGP(shippingFee)}`,
         `الإجمالي النهائي: ${formatEGP(total)}`,
       ].filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''));
@@ -415,10 +427,20 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
         discount,
         couponCode: appliedCoupon?.code || '',
         shippingFee,
+        loyaltyRedeemed: loyaltyPointsUsed,
+        loyaltyEarned: calcLoyaltyEarned(total),
         total,
       };
 
       await createOrder(orderPayload);
+
+      if (loyaltyPointsUsed > 0) {
+        await adjustLoyaltyPoints(user.uid, -loyaltyPointsUsed);
+      }
+      const earnedNow = calcLoyaltyEarned(total);
+      if (earnedNow > 0) {
+        await adjustLoyaltyPoints(user.uid, earnedNow);
+      }
 
       // Save verified shipping info to customer profile for faster future checkouts
       try {
@@ -1299,6 +1321,33 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                     <span>الخصم ({appliedCoupon?.code})</span>
                     <span className="font-mono-num">- {formatEGP(discount)}</span>
                   </div>
+                )}
+                {loyaltyDiscount > 0 && (
+                  <div className="flex justify-between text-amber-700 dark:text-amber-400">
+                    <span>خصم نقاط الولاء ({loyaltyPointsUsed} نقطة)</span>
+                    <span className="font-mono-num">- {formatEGP(loyaltyDiscount)}</span>
+                  </div>
+                )}
+                {user && availablePoints > 0 && (
+                  <label className="flex items-start gap-2.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={useLoyalty}
+                      onChange={(e) => setUseLoyalty(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-amber-600 cursor-pointer"
+                    />
+                    <span className="text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+                      <span className="font-bold inline-flex items-center gap-1">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        استخدم نقاط الولاء
+                      </span>
+                      <span className="block text-amber-700 dark:text-amber-300">
+                        عندك <strong className="font-mono-num">{availablePoints}</strong> نقطة = خصم{' '}
+                        <strong className="font-mono-num">{formatEGP(Math.min(calcLoyaltyDiscount(availablePoints), Math.max(0, cartSubtotal - discount)))}</strong>{' '}
+                        من طلبك ده. وتكسب نقطة مقابل كل 100 جنيه.
+                      </span>
+                    </span>
+                  </label>
                 )}
                 <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
                   <span>الشحن ({governorate})</span>

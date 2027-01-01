@@ -19,6 +19,7 @@ import {
   Save,
   Send,
   Settings,
+  ShoppingBag,
   ShoppingCart,
   Tag,
   Trash2,
@@ -32,6 +33,8 @@ import {
   deleteOrder,
   deleteProduct,
   formatArabicDate,
+  buildWhatsAppLink,
+  markAbandonedCartStatus,
   markPriceAlertNotified,
   saveCoupon,
   saveProduct,
@@ -41,6 +44,7 @@ import {
   subscribeAllPriceAlerts,
   subscribeAllProducts,
   subscribeAllReturns,
+  subscribeAbandonedCarts,
   subscribeAllStockAlerts,
   subscribeCoupons,
   updateOrderStatus,
@@ -52,6 +56,7 @@ import {
   getTotalStock,
   ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
+  type AbandonedCart,
   type Coupon,
   type Order,
   type OrderStatus,
@@ -75,7 +80,7 @@ import { AdminStockAlertsPanel } from './AdminStockAlertsPanel';
 import { ShoeImage } from './ShoeImage';
 import { Tilt3DCard } from './Tilt3DCard';
 
-type AdminTab = 'orders' | 'returns' | 'alerts' | 'accounting' | 'products' | 'coupons' | 'settings';
+type AdminTab = 'orders' | 'returns' | 'alerts' | 'accounting' | 'abandoned' | 'products' | 'coupons' | 'settings';
 
 const EMPTY_SIZES: Record<string, number> = {
   '38': 0,
@@ -160,6 +165,7 @@ export const AdminDashboard: React.FC = () => {
   const [allPriceAlerts, setAllPriceAlerts] = useState<PriceAlert[]>([]);
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
+  const [abandonedCarts, setAbandonedCarts] = useState<AbandonedCart[]>([]);
   const [cloudAccessError, setCloudAccessError] = useState(false);
   const [seeding, setSeeding] = useState(false);
 
@@ -238,6 +244,10 @@ export const AdminDashboard: React.FC = () => {
       (list) => setCoupons(list),
       () => setCloudAccessError(true)
     );
+    const unsubAbandoned = subscribeAbandonedCarts(
+      (list) => setAbandonedCarts(list),
+      () => undefined
+    );
 
     return () => {
       unsubOrders();
@@ -246,6 +256,7 @@ export const AdminDashboard: React.FC = () => {
       unsubPriceAlerts();
       unsubProducts();
       unsubCoupons();
+      unsubAbandoned();
     };
   }, [adminSession.authenticated, user]);
 
@@ -1052,6 +1063,19 @@ export const AdminDashboard: React.FC = () => {
                 : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-zinc-100'
             }`}
           >
+            <ShoppingBag className="w-4 h-4" />
+            <span>سلات مهجورة ({abandonedCarts.filter((c) => c.status === 'pending').length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-md whitespace-nowrap cursor-pointer ${
+              activeTab === 'settings'
+                ? 'bg-white dark:bg-zinc-800 text-[#0F172A] dark:text-zinc-100 shadow-sm'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-zinc-100'
+            }`}
+          >
             <Settings className="w-4 h-4" />
             <span>إعدادات الموقع والبريد والتواصل</span>
           </button>
@@ -1325,6 +1349,100 @@ export const AdminDashboard: React.FC = () => {
             products={allProducts}
             coupons={coupons}
           />
+        )}
+
+        {/* TAB: ABANDONED CARTS RECOVERY */}
+        {activeTab === 'abandoned' && (
+          <div className="space-y-4">
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">
+              عملاء سابوا منتجات في السلة من غير ما يكملوا الطلب. ابعتلهم رسالة واتساب جاهزة فيها
+              محتويات السلة، وعلّم الحالة بعد التواصل.
+            </p>
+            {abandonedCarts.length === 0 ? (
+              <div className="glass-card rounded-2xl p-8 text-center text-sm text-zinc-600 dark:text-zinc-400">
+                مفيش سلات مهجورة حالياً.
+              </div>
+            ) : (
+              abandonedCarts.map((cart) => {
+                const lines = [
+                  `مرحباً ${cart.customerName || 'عميلنا العزيز'}، معاك متجر ${settings.storeName}. لاحظنا إنك سيبت طلبك من غير ما تكمله:`,
+                  '',
+                  ...(cart.items || []).map(
+                    (it, idx) =>
+                      `${idx + 1}. ${it.name} — مقاس ${it.size} · ${it.color} × ${it.quantity} (${formatEGP(it.price * it.quantity)})`
+                  ),
+                  '',
+                  `المجموع: ${formatEGP(cart.subtotal)}`,
+                  'لو تحب تكمل طلبك أو تسأل عن أي حاجة، رد عليّ هنا.',
+                ];
+                return (
+                  <div key={cart.id} className="glass-card rounded-2xl p-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-display font-bold text-[#0F172A] dark:text-zinc-100">
+                          {cart.customerName}
+                        </p>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-num">{cart.phone}</p>
+                      </div>
+                      <span
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                          cart.status === 'pending'
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                            : cart.status === 'recovered'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400'
+                        }`}
+                      >
+                        {cart.status === 'pending' ? 'لسه متابعة' : cart.status === 'recovered' ? 'اتعملت طلب' : 'مُهملة'}
+                      </span>
+                    </div>
+                    <ul className="text-sm text-zinc-700 dark:text-zinc-300 space-y-1">
+                      {(cart.items || []).map((it, idx) => (
+                        <li key={idx}>
+                          {it.name} — مقاس <span className="font-mono-num">{it.size}</span> · {it.color} ×{' '}
+                          <span className="font-mono-num">{it.quantity}</span> ({formatEGP(it.price * it.quantity)})
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-sm font-bold font-mono-num text-[#0F172A] dark:text-zinc-100">
+                        {formatEGP(cart.subtotal)}
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        <a
+                          href={buildWhatsAppLink(cart.phone, lines.join('\n'))}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>مراسلة واتساب</span>
+                        </a>
+                        {cart.status === 'pending' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void markAbandonedCartStatus(cart.id, 'recovered').then(() => showToast('اتعلمت كطلب مكتمل')).catch(() => showToast('تعذّر تحديث الحالة', 'error'))}
+                              className="px-3.5 py-2 glass-chip text-xs font-bold rounded-lg text-emerald-700 dark:text-emerald-400 cursor-pointer"
+                            >
+                              اتعملت طلب
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void markAbandonedCartStatus(cart.id, 'dismissed').then(() => showToast('تم تجاهل السلة', 'info')).catch(() => showToast('تعذّر تحديث الحالة', 'error'))}
+                              className="px-3.5 py-2 glass-chip text-xs font-bold rounded-lg text-zinc-600 dark:text-zinc-400 cursor-pointer"
+                            >
+                              تجاهل
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
         )}
 
         {/* TAB 5: PRODUCTS MANAGEMENT */}

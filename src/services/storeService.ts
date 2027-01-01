@@ -18,10 +18,13 @@ import {
 import { DEFAULT_STORE_SETTINGS, INITIAL_COUPONS, INITIAL_PRODUCTS } from '../data/seedData';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type {
+  AbandonedCart,
+  AbandonedCartStatus,
   Coupon,
   CustomerNotification,
   NotificationType,
   Order,
+  OrderItem,
   OrderStatus,
   PriceAlert,
   Product,
@@ -379,9 +382,108 @@ export async function ensureUserProfile(user: {
   }
 }
 
+export async function adjustLoyaltyPoints(uid: string, delta: number): Promise<void> {
+  const path = `users/${uid}`;
+  const safeDelta = Math.max(-100000, Math.min(100000, Math.round(Number(delta) || 0)));
+  if (!safeDelta) return;
+  try {
+    const { increment } = await import('firebase/firestore');
+    await updateDoc(doc(db, 'users', uid), {
+      loyaltyPoints: increment(safeDelta),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function trackOrderByPhoneAndNumber(
+  phone: string,
+  orderNumber: string
+): Promise<Order | null> {
+  const digits = (phone || '').replace(/[^0-9]/g, '');
+  const num = (orderNumber || '').trim().toUpperCase();
+  if (digits.length < 10 || !num) return null;
+  try {
+    const snap = await getDocs(query(collection(db, 'orders'), where('orderNumber', '==', num)));
+    for (const d of snap.docs) {
+      const data = { id: d.id, ...(d.data() as Omit<Order, 'id'>) };
+      const orderDigits = (data.phone || '').replace(/[^0-9]/g, '');
+      if (orderDigits === digits) return data;
+    }
+    return null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'orders');
+  }
+}
+
+export async function saveAbandonedCart(payload: {
+  userId: string;
+  phone: string;
+  customerName: string;
+  items: OrderItem[];
+  subtotal: number;
+}): Promise<string> {
+  const uid = clampString(payload.userId, 128);
+  const id = sanitizeId(`abn-${uid.slice(0, 24)}`);
+  const path = `abandonedCarts/${id}`;
+  try {
+    const ref = doc(db, 'abandonedCarts', id);
+    const snap = await getDoc(ref);
+    const data = {
+      userId: uid,
+      phone: clampString(payload.phone, 30),
+      customerName: clampString(payload.customerName || 'عميل New Shoes', 120),
+      items: payload.items.slice(0, 20),
+      subtotal: Math.max(0, Number(payload.subtotal) || 0),
+      status: 'pending' as const,
+      updatedAt: serverTimestamp(),
+    };
+    if (snap.exists()) {
+      await updateDoc(ref, data);
+    } else {
+      await setDoc(ref, { ...data, createdAt: serverTimestamp() });
+    }
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeAbandonedCarts(
+  onData: (carts: AbandonedCart[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = 'abandonedCarts';
+  const q = query(collection(db, path), orderBy('updatedAt', 'desc'));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AbandonedCart, 'id'>) })));
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function markAbandonedCartStatus(id: string, status: AbandonedCartStatus): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'abandonedCarts', id), { status, updatedAt: serverTimestamp() });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `abandonedCarts/${id}`);
+  }
+}
+
 export async function updateUserProfile(
   uid: string,
-  updates: Partial<Pick<UserProfile, 'displayName' | 'phone' | 'governorate' | 'address' | 'wishlist'>>
+  updates: Partial<
+    Pick<
+      UserProfile,
+      'displayName' | 'phone' | 'governorate' | 'address' | 'wishlist' | 'loyaltyPoints'
+    >
+  >
 ): Promise<void> {
   const path = `users/${uid}`;
   const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
@@ -389,6 +491,9 @@ export async function updateUserProfile(
   if (updates.phone !== undefined) clean.phone = clampString(updates.phone, 30);
   if (updates.governorate !== undefined) clean.governorate = clampString(updates.governorate, 60);
   if (updates.address !== undefined) clean.address = clampString(updates.address, 300);
+  if (updates.loyaltyPoints !== undefined) {
+    clean.loyaltyPoints = Math.max(0, Math.floor(Number(updates.loyaltyPoints) || 0));
+  }
   if (updates.wishlist !== undefined) {
     clean.wishlist = Array.from(
       new Set(updates.wishlist.map((id) => clampString(id, 128)).filter(Boolean))

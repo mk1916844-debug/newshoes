@@ -11,6 +11,7 @@ import {
   MessageCircle,
   Package,
   RotateCcw,
+  Sparkles,
   Star,
   Trash2,
   TrendingDown,
@@ -40,6 +41,9 @@ import {
   type ReturnRequest,
   type ReturnStatus,
 } from '../types/store';
+import { calcLoyaltyDiscount } from '../types/store';
+import { GuestOrderTracker } from './GuestOrderTracker';
+import { OrderInvoice } from './OrderInvoice';
 import { ProductCard } from './ProductCard';
 import { ReturnRequestModal } from './ReturnRequestModal';
 import { ShoeImage } from './ShoeImage';
@@ -348,6 +352,30 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
           )}
         </div>
 
+        {user && (
+          <div className="glass-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="font-display font-bold text-[#0F172A] dark:text-zinc-100">
+                  نقاط الولاء: <span className="font-mono-num">{Math.max(0, Math.floor(Number(userProfile?.loyaltyPoints || 0)))}</span> نقطة
+                </p>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                  كل 100 جنيه = نقطة، والنقطة = جنيه خصم في طلبك الجاي.
+                  {calcLoyaltyDiscount(userProfile?.loyaltyPoints || 0) > 0 && (
+                    <> قيمتها دلوقتي <strong className="font-mono-num">{formatEGP(calcLoyaltyDiscount(userProfile?.loyaltyPoints || 0))}</strong>.</>
+                  )}
+                </p>
+              </div>
+            </div>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">فعّل «استخدام النقاط» عند إتمام الطلب.</span>
+          </div>
+        )}
+
+        {!user && <GuestOrderTracker />}
+
         {/* Orders Tab */}
         {activeTab === 'orders' && (
           <div className="space-y-4">
@@ -493,6 +521,15 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
                         })}
                       </div>
                     )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                        {(order.loyaltyEarned || 0) > 0 && <>كسبت <strong className="font-mono-num">+{order.loyaltyEarned}</strong> نقطة من الطلب ده · </>}
+                        {(order.loyaltyRedeemed || 0) > 0 && <>استخدمت <strong className="font-mono-num">{order.loyaltyRedeemed}</strong> نقطة · </>}
+                        فاتورتك جاهزة للتحميل أو الطباعة
+                      </span>
+                      <OrderInvoice order={order} settings={settings} />
+                    </div>
 
                     {/* Items List */}
                     <div className="divide-y divide-zinc-100 dark:divide-zinc-800 text-sm">

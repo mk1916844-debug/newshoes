@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Ruler, X } from 'lucide-react';
-import { SIZE_GUIDE_ROWS } from '../types/store';
+import { Footprints, Ruler, X } from 'lucide-react';
+import { getSizeFromFootCm, SIZE_GUIDE_ROWS } from '../types/store';
 
 interface SizeGuideModalProps {
   open: boolean;
@@ -9,6 +9,9 @@ interface SizeGuideModalProps {
 }
 
 export const SizeGuideModal: React.FC<SizeGuideModalProps> = ({ open, onClose }) => {
+  const [footCm, setFootCm] = useState('');
+  const recommended = useMemo(() => getSizeFromFootCm(Number(footCm)), [footCm]);
+
   return (
     <AnimatePresence>
       {open && (
@@ -65,6 +68,48 @@ export const SizeGuideModal: React.FC<SizeGuideModalProps> = ({ open, onClose })
               </p>
               <p>
                 3. إذا كان المقاس بين رقمين، ننصح باختيار المقاس الأكبر لراحة أفضل طوال اليوم.
+              </p>
+            </div>
+
+
+            <div className="glass-chip rounded-xl p-4 space-y-3">
+              <p className="inline-flex items-center gap-2 text-sm font-bold text-[#0F172A] dark:text-zinc-100">
+                <Footprints className="w-4 h-4 text-[#1D3A72] dark:text-[#E6C08A]" />
+                محدّد المقاس حسب طول قدمك
+              </p>
+              <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
+                <label className="flex-1 space-y-1.5">
+                  <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                    طول القدم بالسنتيمتر (سم)
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="20"
+                    max="33"
+                    step="0.1"
+                    value={footCm}
+                    onChange={(e) => setFootCm(e.target.value)}
+                    placeholder="مثال: 27"
+                    aria-label="طول القدم بالسنتيمتر"
+                    className="w-full px-3 py-2.5 glass-chip rounded-xl text-sm text-[#0F172A] dark:text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-[#1D3A72] dark:focus:border-[#E6C08A] font-mono-num"
+                  />
+                </label>
+                <div className="text-sm rounded-xl px-4 py-2.5 bg-white/50 dark:bg-black/25 border border-[#1D3A72]/15 dark:border-[#E6C08A]/20 min-w-[170px]">
+                  {recommended ? (
+                    <span>
+                      مقاسك المناسب: <strong className="font-mono-num">EU {recommended.eu}</strong>{' '}
+                      <span className="text-xs text-zinc-500 dark:text-zinc-400">(حتى {recommended.cm} سم)</span>
+                    </span>
+                  ) : (
+                    <span className="text-zinc-500 dark:text-zinc-400 text-xs">
+                      اكتب طول قدمك بالسنتيمتر وهنقولك المقاس.
+                    </span>
+                  )}
+                </div>
+              </div>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                لو قدمك العريضة أو هتلبس شراب سميك، اختار المقاس الأكبر درجة.
               </p>
             </div>
 

@@ -59,6 +59,7 @@ export interface UserProfile {
   governorate: string;
   address: string;
   wishlist: string[];
+  loyaltyPoints?: number;
   role: 'customer' | 'admin';
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -103,6 +104,8 @@ export interface Order {
   discount: number;
   couponCode: string;
   shippingFee: number;
+  loyaltyRedeemed?: number;
+  loyaltyEarned?: number;
   total: number;
   status: OrderStatus;
   stockDeducted: boolean;
@@ -387,4 +390,39 @@ export function formatEGP(amount: number): string {
 
 export function getTotalStock(sizes: Record<string, number>): number {
   return Object.values(sizes || {}).reduce((acc, qty) => acc + (Number(qty) > 0 ? Number(qty) : 0), 0);
+}
+
+export type AbandonedCartStatus = 'pending' | 'recovered' | 'dismissed';
+
+export interface AbandonedCart {
+  id: string;
+  userId: string;
+  phone: string;
+  customerName: string;
+  items: OrderItem[];
+  subtotal: number;
+  status: AbandonedCartStatus;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export const LOYALTY_POINTS_PER_EGP = 100;
+export const LOYALTY_POINT_VALUE_EGP = 1;
+
+export function calcLoyaltyEarned(totalPaid: number): number {
+  return Math.floor(Math.max(0, Number(totalPaid) || 0) / LOYALTY_POINTS_PER_EGP);
+}
+
+export function calcLoyaltyDiscount(points: number): number {
+  return Math.max(0, Math.floor(Number(points) || 0)) * LOYALTY_POINT_VALUE_EGP;
+}
+
+export function getSizeFromFootCm(cm: number): { eu: string; cm: string } | null {
+  const v = Number(cm);
+  if (!Number.isFinite(v) || v <= 0) return null;
+  for (const row of SIZE_GUIDE_ROWS) {
+    if (v <= Number(row.cm)) return { eu: row.eu, cm: row.cm };
+  }
+  const last = SIZE_GUIDE_ROWS[SIZE_GUIDE_ROWS.length - 1];
+  return { eu: last.eu, cm: last.cm };
 }
