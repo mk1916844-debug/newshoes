@@ -1,6 +1,7 @@
 {
   "firestore": {
-    "rules": "firestore.rules"
+    "rules": "firestore.rules",
+    "database": "ai-studio-866df678-dc81-4b69-b34b-9d0652ae1dec"
   },
   "hosting": {
     "public": "dist",
