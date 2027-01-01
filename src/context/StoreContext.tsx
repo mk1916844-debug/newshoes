@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { DEFAULT_STORE_SETTINGS, INITIAL_PRODUCTS } from '../data/seedData';
 import { auth, googleProvider } from '../lib/firebase';
 import {
@@ -36,6 +36,7 @@ interface AdminSession {
   authenticated: boolean;
   username: string | null;
   token: string | null;
+  uid: string | null;
 }
 
 export type ThemeMode = 'light' | 'dark';
@@ -114,9 +115,11 @@ const CART_STORAGE_KEY = 'new_shoes_cart_v1';
 const WISHLIST_STORAGE_KEY = 'new_shoes_wishlist_v1';
 const THEME_STORAGE_KEY = 'new_shoes_theme';
 
-// Admin portal credentials (client-side check; username + SHA-256 of password)
-const ADMIN_USERNAME = 'newshoes2026';
-const ADMIN_PASSWORD_SHA256 = '6400d5e67ab4372bd6248c422cd4009eb670e4c1ca7996a2843ef3ebeca38408';
+// Admin portal: username maps to a Firebase Auth email; password is verified
+// server-side by Firebase (never stored in this bundle). The account must
+// exist in Firebase Authentication (Email/Password) with this email + password.
+const ADMIN_PORTAL_USERNAME = 'newshoes2026';
+const ADMIN_PORTAL_EMAIL = 'newshoes2026.admin@newshoes.store';
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -179,6 +182,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     authenticated: false,
     username: null,
     token: null,
+    uid: null,
   });
   const adminFailuresRef = useRef(0);
   const adminLockUntilRef = useRef(0);
@@ -224,6 +228,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       setUser(firebaseUser);
       setAuthReady(true);
+      const isPortalAdmin =
+        !!firebaseUser &&
+        (firebaseUser.email || '').toLowerCase() === ADMIN_PORTAL_EMAIL;
+      setAdminSession((prev) =>
+        isPortalAdmin
+          ? { authenticated: true, username: ADMIN_PORTAL_USERNAME, token: 'firebase-auth', uid: firebaseUser.uid }
+          : prev.uid
+            ? { authenticated: false, username: null, token: null, uid: null }
+            : prev
+      );
       if (firebaseUser) {
         try {
           const profile = await ensureUserProfile(firebaseUser);
@@ -673,39 +687,51 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const loginAdminPortal = useCallback(
     async (username: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+      if (username.trim().toLowerCase() !== ADMIN_PORTAL_USERNAME.toLowerCase()) {
+        return { ok: false, error: 'بيانات الدخول غير صحيحة. تأكد من اسم المستخدم وكلمة المرور.' };
+      }
       if (Date.now() < adminLockUntilRef.current) {
         return { ok: false, error: 'تم تجاوز عدد محاولات الدخول المسموح بها. جرّب تاني بعد دقيقة.' };
       }
-      const userOk = username.trim().toLowerCase() === ADMIN_USERNAME.toLowerCase();
-      let passOk = false;
       try {
-        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password));
-        const hex = Array.from(new Uint8Array(digest))
-          .map((b) => b.toString(16).padStart(2, '0'))
-          .join('');
-        passOk = hex === ADMIN_PASSWORD_SHA256;
-      } catch {
-        passOk = false;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 350));
-      if (!userOk || !passOk) {
+        const cred = await signInWithEmailAndPassword(auth, ADMIN_PORTAL_EMAIL, password);
+        adminFailuresRef.current = 0;
+        setAdminSession({
+          authenticated: true,
+          username: ADMIN_PORTAL_USERNAME,
+          token: 'firebase-auth',
+          uid: cred.user.uid,
+        });
+        showToast('تم تسجيل الدخول إلى لوحة الإدارة بنجاح');
+        return { ok: true };
+      } catch (error) {
         adminFailuresRef.current += 1;
         if (adminFailuresRef.current >= 5) {
           adminLockUntilRef.current = Date.now() + 60_000;
           adminFailuresRef.current = 0;
         }
-        return { ok: false, error: 'بيانات الدخول غير صحيحة. تأكد من اسم المستخدم وكلمة المرور.' };
+        const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code || '') : '';
+        const friendly =
+          code.includes('user-not-found') || code.includes('operation-not-allowed')
+            ? 'حساب الإدارة غير مفعّل بعد في Firebase. فعّل Email/Password وأنشئ حساب الإدارة أولاً.'
+            : code.includes('too-many-requests')
+              ? 'تم تجاوز عدد محاولات الدخول المسموح بها. جرّب تاني بعد دقيقة.'
+              : 'بيانات الدخول غير صحيحة. تأكد من اسم المستخدم وكلمة المرور.';
+        return { ok: false, error: friendly };
       }
-      adminFailuresRef.current = 0;
-      setAdminSession({ authenticated: true, username: ADMIN_USERNAME, token: 'portal-session' });
-      showToast('تم تسجيل الدخول إلى لوحة الإدارة بنجاح');
-      return { ok: true };
     },
     [showToast]
   );
 
   const logoutAdminPortal = useCallback(async () => {
-    setAdminSession({ authenticated: false, username: null, token: null });
+    setAdminSession({ authenticated: false, username: null, token: null, uid: null });
+    try {
+      if (auth.currentUser && (auth.currentUser.email || '').toLowerCase() === ADMIN_PORTAL_EMAIL) {
+        await signOut(auth);
+      }
+    } catch {
+      // Ignore sign-out errors on admin logout
+    }
     showToast('تم إغلاق جلسة الإدارة', 'info');
   }, [showToast]);
 

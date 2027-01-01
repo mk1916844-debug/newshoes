@@ -223,7 +223,7 @@ const StorefrontShell: React.FC = () => {
   }, []);
   useEffect(() => {
     if (introPhase !== 'leaving') return;
-    const t = window.setTimeout(() => setIntroPhase('done'), 560);
+    const t = window.setTimeout(() => setIntroPhase('done'), 700);
     return () => window.clearTimeout(t);
   }, [introPhase]);
 

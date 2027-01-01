@@ -1,23 +1,22 @@
 import React, { useEffect, useRef } from 'react';
-import { ChevronsLeft, Sparkles } from 'lucide-react';
+import { ChevronsLeft } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 
 /**
- * BrandIntro v3 — simple, smooth, correctly centered intro.
- * Lessons from v1/v2 (seen in real screenshots):
- *  - v2's rectangular photo sat on top of decorative rings and looked
- *    broken; v3 presents the shoe as a clean framed photo card.
- *  - The 631KB hero JPG loaded late and popped in; v3 uses a tiny
- *    19KB WebP crop (/public/intro/shoe.webp) preloaded at module scope.
- *  - Skip button overlapped the progress bar; v3 stacks them in flow.
- *  - Only transform/opacity animate (GPU). No intervals, no blur,
- *    no backdrop-filter, no layout-property animations.
+ * BrandIntro v4 — luxurious cinematic intro, GPU-only (transform/opacity).
+ *  - Two navy-gold curtains split open from the center seam, revealing the
+ *    stage underneath (no backdrop-filter, no layout animations).
+ *  - The NEW SHOES wordmark rises letter by letter with a moving gold sheen,
+ *    a thin rule draws out, the shoe photo settles in with a slow Ken-Burns
+ *    push and a light sweep, then tagline + chips fade up.
+ *  - Exit: curtains close briefly then the whole stage lifts away like a
+ *    curtain (handled by App phase timing + .bi-leaving CSS).
  *  - Replays on every full page load (gate lives in App, no storage).
- *  - Total run 3.8s, then a smooth curtain lift into the store.
- *    Click / tap / Esc / Space / Enter = skip with the same exit.
+ *  - Click / tap / Esc / Space / Enter = skip with the same exit.
+ *  - Reduced motion: collapses to a 700ms fade.
  */
 
-const DURATION_MS = 3800;
+const DURATION_MS = 4200;
 const INTRO_SHOE = '/intro/shoe.webp';
 
 // Preload at module scope so the photo is ready before first paint.
@@ -59,23 +58,36 @@ export const BrandIntro: React.FC<{ onFinish: () => void; leaving?: boolean }> =
       onClick={finish}
       className={`brand-intro ${leaving ? 'bi-leaving' : ''} fixed inset-0 z-[100] overflow-hidden cursor-pointer select-none`}
     >
-      <div aria-hidden="true" className="bi-hairline" />
-      <span aria-hidden="true" className="bi-dust" style={{ left: '14%', top: '22%', width: 4, height: 4 }} />
-      <span aria-hidden="true" className="bi-dust bi-dust-2" style={{ left: '84%', top: '30%', width: 3, height: 3 }} />
-      <span aria-hidden="true" className="bi-dust bi-dust-3" style={{ left: '72%', top: '70%', width: 5, height: 5 }} />
+      {/* Stage (revealed when the curtains split) */}
+      <div className="bi-stage" aria-hidden="true">
+        <div className="bi-glow" />
+        <span className="bi-orb bi-orb-a" />
+        <span className="bi-orb bi-orb-b" />
+        <span className="bi-dust" style={{ left: '16%', top: '24%', width: 4, height: 4 }} />
+        <span className="bi-dust bi-dust-2" style={{ left: '82%', top: '32%', width: 3, height: 3 }} />
+        <span className="bi-dust bi-dust-3" style={{ left: '70%', top: '72%', width: 5, height: 5 }} />
+        <span className="bi-dust bi-dust-4" style={{ left: '24%', top: '68%', width: 3, height: 3 }} />
+      </div>
+
+      {/* Split curtains */}
+      <div aria-hidden="true" className="bi-curtain bi-curtain-r" />
+      <div aria-hidden="true" className="bi-curtain bi-curtain-l" />
+      <div aria-hidden="true" className="bi-seam" />
 
       <div className="bi-inner">
         <p className="bi-eyebrow" dir="ltr">
-          <Sparkles className="w-3.5 h-3.5 inline-block -mt-0.5" /> Premium Footwear · Egypt
+          <span className="bi-eyebrow-line" />
+          <span>Premium Footwear · Egypt</span>
+          <span className="bi-eyebrow-line" />
         </p>
 
         <h1 dir="ltr" className="bi-word" aria-label="New Shoes">
           {'NEW SHOES'.split('').map((ch, i) =>
             ch === ' ' ? (
-              <span key={i} className="inline-block w-[0.35em]" aria-hidden="true" />
+              <span key={i} className="bi-space" aria-hidden="true" />
             ) : (
-              <span key={i} className="bi-letter" style={{ animationDelay: `${0.3 + i * 0.06}s` }}>
-                {ch}
+              <span key={i} className="bi-letter" style={{ animationDelay: `${0.55 + i * 0.07}s` }}>
+                <span className="bi-letter-inner">{ch}</span>
               </span>
             )
           )}
@@ -88,6 +100,7 @@ export const BrandIntro: React.FC<{ onFinish: () => void; leaving?: boolean }> =
         </div>
 
         <div className="bi-shoe-wrap">
+          <div aria-hidden="true" className="bi-shoe-halo" />
           <div aria-hidden="true" className="bi-shoe-card">
             <img
               src={INTRO_SHOE}
@@ -100,6 +113,7 @@ export const BrandIntro: React.FC<{ onFinish: () => void; leaving?: boolean }> =
             />
             <div aria-hidden="true" className="bi-shine" />
           </div>
+          <div aria-hidden="true" className="bi-shoe-shadow" />
         </div>
 
         <p className="bi-tagline">{tagline}</p>
