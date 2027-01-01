@@ -43,6 +43,11 @@ import {
 import { ProductCard } from './ProductCard';
 import { ReturnRequestModal } from './ReturnRequestModal';
 import { ShoeImage } from './ShoeImage';
+import {
+  detectGovernorateMismatch,
+  isGibberishText,
+  validateEgyptianPhone,
+} from '../utils/addressValidator';
 
 interface AccountOrdersViewProps {
   onSelectProduct: (product: Product, scrollToReviews?: boolean) => void;
@@ -83,6 +88,11 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
   const [governorate, setGovernorate] = useState('القاهرة');
   const [address, setAddress] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
+  const [profileErrors, setProfileErrors] = useState<{
+    phone?: string;
+    governorate?: string;
+    address?: string;
+  }>({});
   const [confirmClearWishlist, setConfirmClearWishlist] = useState(false);
 
   useEffect(() => {
@@ -130,9 +140,46 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+
+    const nextErrors: { phone?: string; governorate?: string; address?: string } = {};
+    let cleanPhone = phone.trim();
+    const cleanAddress = address.trim();
+
+    if (cleanPhone) {
+      const phoneCheck = validateEgyptianPhone(cleanPhone);
+      if (!phoneCheck.valid) {
+        nextErrors.phone = phoneCheck.error || 'يرجى إدخال رقم موبايل مصري صحيح.';
+      } else {
+        cleanPhone = phoneCheck.normalized;
+      }
+    }
+
+    if (cleanAddress) {
+      if (cleanAddress.length < 10 || isGibberishText(cleanAddress, 5)) {
+        nextErrors.address =
+          'يرجى كتابة عنوان حقيقي ومفصل (الحي/المدينة، اسم الشارع، رقم العمارة والشقة).';
+      } else {
+        const mismatchGov = detectGovernorateMismatch(governorate, cleanAddress, '');
+        if (mismatchGov) {
+          nextErrors.governorate = `العنوان المكتوب يتبع محافظة «${mismatchGov}» بينما المحافظة المختارة هي «${governorate}». يرجى تصحيح المحافظة أو العنوان.`;
+        }
+      }
+    }
+
+    setProfileErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      showToast('يرجى مراجعة رقم الموبايل أو العنوان قبل الحفظ.', 'error');
+      return;
+    }
+
     setSavingProfile(true);
     try {
-      await updateUserProfile(user.uid, { phone, governorate, address });
+      await updateUserProfile(user.uid, {
+        phone: cleanPhone,
+        governorate,
+        address: cleanAddress,
+      });
+      setPhone(cleanPhone);
       await refreshUserProfile();
       showToast('تم حفظ بيانات التوصيل بنجاح');
     } catch {
@@ -959,10 +1006,21 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
               <input
                 type="tel"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  if (profileErrors.phone) setProfileErrors((prev) => ({ ...prev, phone: undefined }));
+                }}
                 dir="ltr"
-                className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg text-sm text-right font-mono-num focus:outline-none focus:border-[#1D3A72] dark:focus:border-blue-500"
+                placeholder="01012345678"
+                className={`w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border rounded-lg text-sm text-right font-mono-num focus:outline-none ${
+                  profileErrors.phone
+                    ? 'border-red-500 focus:border-red-500'
+                    : 'border-zinc-300 dark:border-zinc-700 focus:border-[#1D3A72] dark:focus:border-blue-500'
+                }`}
               />
+              {profileErrors.phone && (
+                <p className="text-xs text-red-600 dark:text-red-400">{profileErrors.phone}</p>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -971,8 +1029,17 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
               </label>
               <select
                 value={governorate}
-                onChange={(e) => setGovernorate(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg text-sm focus:outline-none focus:border-[#1D3A72] dark:focus:border-blue-500"
+                onChange={(e) => {
+                  setGovernorate(e.target.value);
+                  if (profileErrors.governorate) {
+                    setProfileErrors((prev) => ({ ...prev, governorate: undefined }));
+                  }
+                }}
+                className={`w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border rounded-lg text-sm focus:outline-none ${
+                  profileErrors.governorate
+                    ? 'border-red-500 focus:border-red-500'
+                    : 'border-zinc-300 dark:border-zinc-700 focus:border-[#1D3A72] dark:focus:border-blue-500'
+                }`}
               >
                 {getShippingRegionsList(settings).map((g) => (
                   <option key={g.name} value={g.name}>
@@ -980,6 +1047,9 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
                   </option>
                 ))}
               </select>
+              {profileErrors.governorate && (
+                <p className="text-xs text-red-600 dark:text-red-400">{profileErrors.governorate}</p>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -989,9 +1059,30 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
               <textarea
                 rows={3}
                 value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg text-sm focus:outline-none focus:border-[#1D3A72] dark:focus:border-blue-500"
+                onChange={(e) => {
+                  setAddress(e.target.value);
+                  if (profileErrors.address || profileErrors.governorate) {
+                    setProfileErrors((prev) => ({
+                      ...prev,
+                      address: undefined,
+                      governorate: undefined,
+                    }));
+                  }
+                }}
+                placeholder="مثال: مدينة نصر، شارع عباس العقاد، عمارة 14، شقة/دور 3، بجوار بنك مصر"
+                className={`w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border rounded-lg text-sm focus:outline-none ${
+                  profileErrors.address
+                    ? 'border-red-500 focus:border-red-500'
+                    : 'border-zinc-300 dark:border-zinc-700 focus:border-[#1D3A72] dark:focus:border-blue-500'
+                }`}
               />
+              {profileErrors.address ? (
+                <p className="text-xs text-red-600 dark:text-red-400">{profileErrors.address}</p>
+              ) : (
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  يتم التحقق من صحة رقم الموبايل ومطابقة العنوان للمحافظة قبل الحفظ، وتأكيده على الخريطة مجاناً عند إتمام الطلب.
+                </p>
+              )}
             </div>
 
             <button

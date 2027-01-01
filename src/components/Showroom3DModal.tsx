@@ -3,11 +3,16 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   Box,
+  Camera,
   ChevronLeft,
   ChevronRight,
   Heart,
+  Layers,
+  RotateCcw,
   ShoppingBag,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import {
@@ -37,6 +42,11 @@ export const Showroom3DModal: React.FC<Showroom3DModalProps> = ({
   const [activeIndex, setActiveIndex] = useState(0);
   const [selectedSize, setSelectedSize] = useState<string>('');
   const [selectedColor, setSelectedColor] = useState<string>('');
+  const [stageMode, setStageMode] = useState<'photo' | '3d'>('photo');
+  const [isZoomed, setIsZoomed] = useState(false);
+  const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
+  const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
+  const [activeSpec, setActiveSpec] = useState<'upper' | 'sole' | 'comfort'>('upper');
 
   const showcaseProducts = useMemo(() => {
     const featured = products.filter((p) => p.featured);
@@ -64,7 +74,17 @@ export const Showroom3DModal: React.FC<Showroom3DModalProps> = ({
       ALL_EU_SIZES.find((sz) => Number(activeProduct.sizes?.[sz] || 0) > 0) || '';
     setSelectedSize(firstAvailSize);
     setSelectedColor(activeProduct.colors?.[0] || '');
+    setIsZoomed(false);
+    setZoomOrigin({ x: 50, y: 50 });
+    setTilt({ rx: 0, ry: 0 });
+    setActiveSpec('upper');
   }, [activeProduct?.id]);
+
+  useEffect(() => {
+    setIsZoomed(false);
+    setZoomOrigin({ x: 50, y: 50 });
+    setTilt({ rx: 0, ry: 0 });
+  }, [stageMode]);
 
   useEffect(() => {
     if (!open) return;
@@ -141,10 +161,10 @@ export const Showroom3DModal: React.FC<Showroom3DModalProps> = ({
               </div>
               <div className="min-w-0">
                 <h2 className="font-display text-sm sm:text-base font-extrabold text-[#0F172A] dark:text-zinc-100 truncate">
-                  استوديو العرض ثلاثي الأبعاد 3D
+                  استوديو الفحص والتشريح 3D
                 </h2>
                 <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                  حرّك الحذاء 360°، غيّر الألوان والخامات، أو فكّك الطبقات لفحص تفاصيل التصميم
+                  افحص الصورة الحقيقية بدقة عالية مع تكبير وتأثير عمق 3D، أو انتقل لتشريح الطبقات
                 </p>
               </div>
             </div>
@@ -191,17 +211,216 @@ export const Showroom3DModal: React.FC<Showroom3DModalProps> = ({
 
           {/* Main Split: 3D Studio Viewport + Product Specs & Instant Cart Column */}
           <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-y-auto lg:overflow-hidden">
-            {/* 3D Canvas Stage */}
-            <div className="lg:col-span-8 p-3 sm:p-4 min-h-[380px] lg:h-full flex flex-col">
-              <Shoe3DStage
-                category={activeProduct.category}
-                colorLabel={selectedColor || activeProduct.colors?.[0]}
-                title={activeProduct.name}
-                subtitle={`${CATEGORY_LABELS[activeProduct.category]} · ${activeProduct.material}`}
-                theme={theme}
-                variant="showroom"
-                className="flex-1"
-              />
+            {/* Main Stage: Photo-First Interactive Studio + 3D Cutaway Switcher */}
+            <div className="lg:col-span-8 p-3 sm:p-4 min-h-[420px] lg:h-full flex flex-col gap-2.5">
+              {/* Compact Stage Switcher */}
+              <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="inline-flex items-center p-1 rounded-xl bg-white dark:bg-[#0F172A] border border-[#1D3A72]/15 dark:border-[#E6C08A]/20 shadow-sm">
+                  <button
+                    type="button"
+                    onClick={() => setStageMode('photo')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      stageMode === 'photo'
+                        ? 'bg-[#1D3A72] dark:bg-[#E6C08A] text-white dark:text-[#0B101B]'
+                        : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>صورة تفاعلية عالية الدقة</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStageMode('3d')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      stageMode === '3d'
+                        ? 'bg-[#1D3A72] dark:bg-[#E6C08A] text-white dark:text-[#0B101B]'
+                        : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>عرض 3D (.glb / توضيحي)</span>
+                  </button>
+                </div>
+
+                {stageMode === 'photo' && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsZoomed((prev) => !prev);
+                        setTilt({ rx: 0, ry: 0 });
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                        isZoomed
+                          ? 'bg-[#1D3A72] dark:bg-[#E6C08A] border-[#1D3A72] dark:border-[#E6C08A] text-white dark:text-[#0B101B]'
+                          : 'bg-white dark:bg-[#0F172A] border-zinc-200 dark:border-zinc-700 text-[#0F172A] dark:text-zinc-200 hover:border-[#1D3A72]'
+                      }`}
+                    >
+                      {isZoomed ? (
+                        <>
+                          <ZoomOut className="w-3.5 h-3.5" />
+                          <span>إلغاء التكبير</span>
+                        </>
+                      ) : (
+                        <>
+                          <ZoomIn className="w-3.5 h-3.5" />
+                          <span>تكبير 2× للتفاصيل</span>
+                        </>
+                      )}
+                    </button>
+                    {isZoomed && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsZoomed(false);
+                          setZoomOrigin({ x: 50, y: 50 });
+                          setTilt({ rx: 0, ry: 0 });
+                        }}
+                        aria-label="إعادة ضبط الصورة"
+                        className="w-8 h-8 rounded-lg bg-white dark:bg-[#0F172A] border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {stageMode === 'photo' ? (
+                <div className="flex-1 min-h-0 flex flex-col gap-2.5">
+                  {/* Interactive 3D-Tilt & Zoom Loupe Stage */}
+                  <div
+                    onMouseMove={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                      const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+                      if (isZoomed) {
+                        setZoomOrigin({ x: nx * 100, y: ny * 100 });
+                      } else {
+                        setTilt({
+                          rx: (0.5 - ny) * 10,
+                          ry: (nx - 0.5) * 12,
+                        });
+                      }
+                    }}
+                    onMouseLeave={() => {
+                      setTilt({ rx: 0, ry: 0 });
+                      if (isZoomed) {
+                        setZoomOrigin({ x: 50, y: 50 });
+                      }
+                    }}
+                    onClick={() => {
+                      setIsZoomed((prev) => !prev);
+                      setTilt({ rx: 0, ry: 0 });
+                    }}
+                    className={`relative flex-1 min-h-[290px] rounded-2xl overflow-hidden border border-[#1D3A72]/15 dark:border-[#E6C08A]/20 select-none flex items-center justify-center ${
+                      theme === 'dark'
+                        ? 'bg-gradient-to-b from-[#161E2E] via-[#1E293B] to-[#0F1624]'
+                        : 'bg-gradient-to-b from-[#E9EEF5] via-[#F5F7FA] to-[#DDE5EF]'
+                    } ${isZoomed ? 'cursor-zoom-out' : 'cursor-zoom-in'}`}
+                    style={{ perspective: '1100px' }}
+                  >
+                    {/* Subtle Studio Floor Spot */}
+                    <div
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-x-[12%] bottom-[8%] h-14 rounded-full blur-2xl ${
+                        theme === 'dark' ? 'bg-black/60' : 'bg-[#0F172A]/16'
+                      }`}
+                    />
+
+                    {/* Real Product Image with smooth 3D tilt or 2.15x loupe pan */}
+                    <div
+                      className="relative w-full h-full flex items-center justify-center p-4 sm:p-8"
+                      style={{
+                        transform: isZoomed
+                          ? 'scale(2.15)'
+                          : `rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg) scale(1)`,
+                        transformOrigin: isZoomed
+                          ? `${zoomOrigin.x.toFixed(1)}% ${zoomOrigin.y.toFixed(1)}%`
+                          : '50% 50%',
+                        transition: isZoomed
+                          ? 'transform 0.22s ease-out, transform-origin 0.08s linear'
+                          : 'transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)',
+                        willChange: 'transform',
+                      }}
+                    >
+                      <ShoeImage
+                        src={activeProduct.imageUrl}
+                        alt={activeProduct.name}
+                        className="max-h-full max-w-full w-auto h-auto object-contain rounded-2xl shadow-[0_24px_50px_-12px_rgba(15,23,42,0.28)]"
+                      />
+                    </div>
+
+                    {/* Subtle Corner Hint Pill (stays out of the shoe center) */}
+                    <div className="pointer-events-none absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-[#0F172A]/82 text-zinc-100 text-[11px] font-medium border border-white/10">
+                      {isZoomed
+                        ? 'حرّك المؤشر لتفحص الخامة والخياطة · اضغط للعودة'
+                        : 'حرّك لإمالة 3D · اضغط على الصورة للتكبير 2×'}
+                    </div>
+                  </div>
+
+                  {/* Practical Material & Construction Strip (never overlaps the shoe) */}
+                  <div className="shrink-0 rounded-2xl bg-white dark:bg-[#0F172A] border border-[#1D3A72]/12 dark:border-[#E6C08A]/18 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(
+                          [
+                            { id: 'upper', label: 'الخامة العلوية' },
+                            { id: 'sole', label: 'النعل والثبات' },
+                            { id: 'comfort', label: 'الراحة والمقاس' },
+                          ] as const
+                        ).map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setActiveSpec(tab.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                              activeSpec === tab.id
+                                ? 'bg-[#1D3A72] dark:bg-[#E6C08A] text-white dark:text-[#0B101B]'
+                                : 'bg-zinc-100 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-snug">
+                        {activeSpec === 'upper' &&
+                          `مصنوع من ${activeProduct.material || 'خامات منتقاة عالية المتانة'} بتشطيب متقن مناسب لفئة ${CATEGORY_LABELS[activeProduct.category]}.`}
+                        {activeSpec === 'sole' &&
+                          `نعل مدعّم مصمم لتوازن الحركة وتقليل الانزلاق في الاستخدام اليومي (${selectedColor || activeProduct.colors?.[0] || 'اللون الأساسي'}).`}
+                        {activeSpec === 'comfort' &&
+                          `تبطين داخلي مريح للقدم مع إمكانية الاستبدال المجاني للمقاس خلال 14 يوماً.`}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setStageMode('3d')}
+                      className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[#1D3A72]/25 dark:border-[#E6C08A]/35 text-[#1D3A72] dark:text-[#E6C08A] hover:bg-[#1D3A72]/8 dark:hover:bg-[#E6C08A]/10 text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>افتح تشريح 3D</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex-1 min-h-0 flex flex-col">
+                  <Shoe3DStage
+                    category={activeProduct.category}
+                    colorLabel={selectedColor || activeProduct.colors?.[0]}
+                    title={activeProduct.name}
+                    subtitle={`${CATEGORY_LABELS[activeProduct.category]} · ${activeProduct.material}`}
+                    referenceImageUrl={activeProduct.imageUrl}
+                    model3dUrl={activeProduct.model3dUrl}
+                    theme={theme}
+                    variant="showroom"
+                    defaultTab="layers"
+                    defaultCollapsed={false}
+                    className="flex-1 min-h-0"
+                  />
+                </div>
+              )}
             </div>
 
             {/* Product Details & Direct Order Sidebar */}
@@ -342,7 +561,7 @@ export const Showroom3DModal: React.FC<Showroom3DModalProps> = ({
               {showcaseProducts.length > 1 && (
                 <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
                   <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400 block">
-                    بدّل بين موديلات المتجر على منصة 3D:
+                    بدّل بين موديلات المتجر داخل الاستوديو:
                   </span>
                   <div className="flex items-center gap-2 overflow-x-auto pb-1">
                     {showcaseProducts.map((item, idx) => {

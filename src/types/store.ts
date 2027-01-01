@@ -24,6 +24,7 @@ export interface Product {
   colors: string[];
   sizes: Record<string, number>;
   imageUrl: string;
+  model3dUrl?: string;
   featured: boolean;
   isPublished: boolean;
   ratingAvg?: number;

@@ -21,7 +21,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   onOpenShowroom3D,
 }) => {
   const { settings, products, theme } = useStore();
-  const [heroMode, setHeroMode] = useState<'3d' | 'photo'>('3d');
+  const [heroMode, setHeroMode] = useState<'photo' | '3d'>('photo');
+  const [tilt, setTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
 
   const flagshipProduct = useMemo(
     () => products.find((p) => p.featured) || products[0] || null,
@@ -135,18 +136,6 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               <div className="flex items-center gap-1 p-1 rounded-xl bg-white/80 dark:bg-[#111A2E]/90 border border-[#1D3A72]/15 dark:border-[#E6C08A]/20">
                 <button
                   type="button"
-                  onClick={() => setHeroMode('3d')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
-                    heroMode === '3d'
-                      ? 'bg-[#1D3A72] text-white dark:bg-[#E6C08A] dark:text-[#0B101B] shadow-sm'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-white'
-                  }`}
-                >
-                  <Box className="w-3.5 h-3.5" />
-                  <span>مجسم 3D تفاعلي</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => setHeroMode('photo')}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                     heroMode === 'photo'
@@ -157,10 +146,24 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   <ImageIcon className="w-3.5 h-3.5" />
                   <span>لقطة الاستوديو</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setHeroMode('3d')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    heroMode === '3d'
+                      ? 'bg-[#1D3A72] text-white dark:bg-[#E6C08A] dark:text-[#0B101B] shadow-sm'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-white'
+                  }`}
+                >
+                  <Box className="w-3.5 h-3.5" />
+                  <span>تشريح الحذاء 3D</span>
+                </button>
               </div>
 
               <span className="text-[11px] text-zinc-600 dark:text-zinc-400 hidden sm:inline">
-                اسحب لتدوير الحذاء 360° · قرّب بالعجلة
+                {heroMode === 'photo'
+                  ? 'حرّك المؤشر لتأثير عمق 3D · اضغط لتجربة المجسم'
+                  : 'اسحب للتدوير 360° · افحص الطبقات والخامة'}
               </span>
             </div>
 
@@ -168,25 +171,62 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               <Shoe3DStage
                 category={flagshipProduct?.category || 'sneakers'}
                 colorLabel={flagshipProduct?.colors?.[0]}
-                title={flagshipProduct?.name || 'إصدار New Shoes 3D'}
+                title={flagshipProduct?.name || 'إصدار New Shoes'}
                 subtitle={
                   flagshipProduct
                     ? `${CATEGORY_LABELS[flagshipProduct.category]} · ${formatEGP(flagshipProduct.price)}`
                     : 'نعل مريح وخامات فاخرة'
                 }
+                referenceImageUrl={flagshipProduct?.imageUrl || HERO_IMAGE_PATH}
+                model3dUrl={flagshipProduct?.model3dUrl}
                 theme={theme}
                 variant="hero"
+                defaultTab="layers"
+                defaultCollapsed={true}
                 onOpenShowroom={() => onOpenShowroom3D(flagshipProduct?.id)}
-                className="flex-1 shadow-[0_24px_60px_-20px_rgba(14,24,44,0.28)] dark:shadow-[0_26px_64px_-20px_rgba(0,0,0,0.75)]"
+                className="flex-1 shadow-[0_24px_60px_-20px_rgba(14,24,44,0.24)] dark:shadow-[0_26px_64px_-20px_rgba(0,0,0,0.72)]"
               />
             ) : (
-              <div className="relative flex-1 min-h-[360px] sm:min-h-[430px] lg:min-h-[470px] rounded-2xl glass-card p-2.5 sm:p-3">
-                <div className="relative w-full h-full rounded-xl overflow-hidden bg-zinc-100/60 dark:bg-zinc-900/60">
+              <div
+                onPointerMove={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const nx = (e.clientX - rect.left) / rect.width - 0.5;
+                  const ny = (e.clientY - rect.top) / rect.height - 0.5;
+                  setTilt({ rx: -ny * 7, ry: nx * 9 });
+                }}
+                onPointerLeave={() => setTilt({ rx: 0, ry: 0 })}
+                className="relative flex-1 min-h-[360px] sm:min-h-[430px] lg:min-h-[470px] rounded-2xl glass-card p-2.5 sm:p-3 flex items-stretch"
+                style={{ perspective: '1200px' }}
+              >
+                <div
+                  className="relative w-full h-full rounded-xl overflow-hidden bg-zinc-100/60 dark:bg-zinc-900/60 transition-transform duration-200 ease-out will-change-transform"
+                  style={{
+                    transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) scale(${tilt.rx !== 0 || tilt.ry !== 0 ? 1.015 : 1})`,
+                  }}
+                >
                   <ShoeImage
-                    src={HERO_IMAGE_PATH}
-                    alt="حذاء سنيكرز من تشكيلة New Shoes الجديدة"
+                    src={flagshipProduct?.imageUrl || HERO_IMAGE_PATH}
+                    alt={flagshipProduct?.name || 'حذاء سنيكرز من تشكيلة New Shoes الجديدة'}
                     className="w-full h-full object-cover"
                   />
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0B101B]/72 via-[#0B101B]/22 to-transparent p-4 sm:p-5 flex items-end justify-between gap-3 text-white">
+                    <div className="min-w-0">
+                      <p className="font-display text-sm sm:text-base font-bold truncate">
+                        {flagshipProduct?.name || 'تشكيلة New Shoes'}
+                      </p>
+                      <p className="text-xs text-white/80 font-mono-num">
+                        {flagshipProduct ? formatEGP(flagshipProduct.price) : 'جودة مضمونة'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setHeroMode('3d')}
+                      className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/95 text-[#0F172A] text-xs font-bold shadow-sm hover:bg-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Box className="w-3.5 h-3.5 text-[#1D3A72]" />
+                      <span>افحص الطبقات 3D</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             )}

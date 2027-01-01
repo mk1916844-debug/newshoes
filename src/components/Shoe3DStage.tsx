@@ -3,15 +3,21 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   Box,
   ChevronDown,
   ChevronUp,
   Layers,
+  Loader2,
   Maximize2,
+  Palette,
   Pause,
   Play,
   RotateCcw,
+  Camera,
+  Trash2,
+  Upload,
 } from 'lucide-react';
 import type { ShoeCategory } from '../types/store';
 import {
@@ -22,12 +28,15 @@ import {
 import {
   SHOE_COLORWAYS,
   SHOE_FINISH_OPTIONS,
+  SHOE_LAYER_SPECS,
   resolveColorwayFromLabel,
   type ShoeColorway,
   type ShoeFinishId,
+  type ShoeLayerSpec,
 } from '../three/shoePalettes';
 
 type CameraPresetId = 'hero' | 'side' | 'top' | 'rear';
+type DockTabId = 'views' | 'style' | 'layers';
 
 interface CameraPreset {
   id: CameraPresetId;
@@ -37,27 +46,37 @@ interface CameraPreset {
 }
 
 const CAMERA_PRESETS: CameraPreset[] = [
-  { id: 'hero', label: 'منظور 3/4', position: [3.15, 1.55, 3.05], target: [0.05, 0.52, 0] },
-  { id: 'side', label: 'جانبي', position: [0.08, 0.85, 3.85], target: [0.05, 0.54, 0] },
-  { id: 'top', label: 'علوي', position: [0.65, 3.85, 1.15], target: [0.05, 0.42, 0] },
-  { id: 'rear', label: 'الكعب والنعل', position: [-3.1, 1.25, 2.25], target: [-0.1, 0.48, 0] },
+  { id: 'hero', label: 'منظور', position: [3.95, 1.42, 3.65], target: [0.02, 0.34, 0] },
+  { id: 'side', label: 'جانبي', position: [0.04, 0.78, 4.45], target: [0.02, 0.34, 0] },
+  { id: 'top', label: 'علوي', position: [0.65, 4.35, 1.55], target: [0.02, 0.28, 0] },
+  { id: 'rear', label: 'الكعب', position: [-3.75, 1.25, 2.65], target: [-0.04, 0.34, 0] },
 ];
 
 export interface Shoe3DStageProps {
-  /** Category adjusts the 3D silhouette proportions (sneakers, running, casual, formal, boots) */
+  /** Category adjusts the 3D silhouette proportions */
   category?: ShoeCategory;
-  /** Initial Arabic/English color name used to match the starting 3D colorway */
+  /** Initial Arabic/English color name synced from the product */
   colorLabel?: string;
-  /** Display title shown in the quiet top-right badge */
+  /** Display title shown in the quiet top badge */
   title?: string;
-  /** Subtitle (e.g. price or material) */
+  /** Subtitle (e.g. material or price) */
   subtitle?: string;
-  /** Theme sync from StoreContext ('light' | 'dark') */
+  /** Optional real catalog photo shown as a small reference pip for practicality */
+  referenceImageUrl?: string;
+  /** Optional real scanned/modeled GLB or GLTF 3D model URL for exact product fidelity */
+  model3dUrl?: string;
+  /** Theme sync from StoreContext */
   theme?: 'light' | 'dark';
-  /** Compact sizing for embedded hero/PDP vs full-height showroom */
+  /** Compact sizing for embedded view vs full-height showroom */
   variant?: 'hero' | 'pdp' | 'showroom';
-  /** Optional button callback to open the fullscreen 3D Showroom */
+  /** Optional callback to open fullscreen 3D Showroom */
   onOpenShowroom?: () => void;
+  /** Optional callback when user switches a 3D color swatch */
+  onColorwaySelect?: (colorway: ShoeColorway) => void;
+  /** Hide the internal dock (useful when hosting custom sidebars) */
+  defaultTab?: DockTabId;
+  /** Start collapsed so the shoe is 100% unobstructed on load */
+  defaultCollapsed?: boolean;
   /** Optional className for outer container */
   className?: string;
 }
@@ -87,9 +106,14 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
   colorLabel,
   title,
   subtitle,
+  referenceImageUrl,
+  model3dUrl,
   theme = 'light',
-  variant = 'hero',
+  variant = 'pdp',
   onOpenShowroom,
+  onColorwaySelect,
+  defaultTab = 'layers',
+  defaultCollapsed = false,
   className = '',
 }) => {
   const initialColorway = useMemo(
@@ -100,20 +124,39 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
   const [selectedColorway, setSelectedColorway] = useState<ShoeColorway>(initialColorway);
   const [selectedFinish, setSelectedFinish] = useState<ShoeFinishId>('leather');
   const [explodeTarget, setExplodeTarget] = useState<number>(0);
+  const [activeLayerId, setActiveLayerId] = useState<ShoeLayerSpec['id'] | null>(null);
   const [activePreset, setActivePreset] = useState<CameraPresetId>('hero');
-  const [autoRotate, setAutoRotate] = useState<boolean>(true);
-  const [dockExpanded, setDockExpanded] = useState<boolean>(variant !== 'hero');
+  const [activeTab, setActiveTab] = useState<DockTabId>(defaultTab);
+  const [autoRotate, setAutoRotate] = useState<boolean>(variant !== 'pdp');
+  const [dockExpanded, setDockExpanded] = useState<boolean>(!defaultCollapsed);
   const [webglError, setWebglError] = useState<boolean>(false);
+  const [localGlbUrl, setLocalGlbUrl] = useState<string | null>(null);
+  const [localGlbName, setLocalGlbName] = useState<string | null>(null);
+  const [glbState, setGlbState] = useState<'idle' | 'loading' | 'loaded' | 'error'>('idle');
+  const [glbError, setGlbError] = useState<string | null>(null);
 
-  // Keep colorway synced when switching products or product color variants
+  const effectiveGlbUrl = localGlbUrl || model3dUrl?.trim() || null;
+  const isRealGlbActive = Boolean(effectiveGlbUrl) && glbState === 'loaded';
+
+  // Revoke object URL when component unmounts or local file changes
+  useEffect(() => {
+    return () => {
+      if (localGlbUrl) {
+        URL.revokeObjectURL(localGlbUrl);
+      }
+    };
+  }, [localGlbUrl]);
+
+  // Sync colorway automatically when product or selected variant color changes
   useEffect(() => {
     setSelectedColorway(resolveColorwayFromLabel(colorLabel, category));
   }, [colorLabel, category]);
 
   const canvasMountRef = useRef<HTMLDivElement>(null);
-
-  // Mutable refs so React state updates never tear down the WebGLRenderer
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const shoeRef = useRef<BuiltShoeModel | null>(null);
+  const glbRootRef = useRef<THREE.Object3D | null>(null);
+
   const sceneObjectsRef = useRef<{
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
@@ -121,8 +164,7 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     renderer: THREE.WebGLRenderer;
     shoePivot: THREE.Group;
     plinthMat: THREE.MeshStandardMaterial;
-    plinthRingMat: THREE.MeshPhysicalMaterial;
-    haloMat: THREE.MeshBasicMaterial;
+    plinthRimMat: THREE.MeshPhysicalMaterial;
     hemiLight: THREE.HemisphereLight;
     keyLight: THREE.DirectionalLight;
     rimLight: THREE.DirectionalLight;
@@ -166,12 +208,12 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
       return;
     }
 
-    const width = Math.max(mount.clientWidth, 320);
-    const height = Math.max(mount.clientHeight, 260);
+    const width = Math.max(mount.clientWidth, 300);
+    const height = Math.max(mount.clientHeight, 240);
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 0.86;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height, false);
     renderer.shadowMap.enabled = !isSoftwareGl;
@@ -188,140 +230,122 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
 
     const scene = new THREE.Scene();
     const isDarkInit = stateRef.current.theme === 'dark';
-    const initialBgHex = isDarkInit ? 0x0c1322 : 0xeef3fb;
+    const initialBgHex = isDarkInit ? 0x0f1624 : 0x20293a;
     scene.background = new THREE.Color(initialBgHex);
-    scene.fog = new THREE.FogExp2(initialBgHex, 0.055);
+    scene.fog = new THREE.FogExp2(initialBgHex, 0.042);
 
-    // Mandatory Studio Environment Reflection via RoomEnvironment
+    // Zero-dependency procedural studio environment map (calibrated intensity so whites never blow out)
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
+    if ('environmentIntensity' in scene) {
+      (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.52;
+    }
     pmremGenerator.dispose();
 
-    const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 45);
-    camera.position.set(3.15, 1.55, 3.05);
+    const camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 40);
+    camera.position.set(...CAMERA_PRESETS[0].position);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0.05, 0.52, 0);
+    controls.target.set(...CAMERA_PRESETS[0].target);
     controls.enablePan = false;
     controls.enableDamping = !isSoftwareGl;
-    controls.dampingFactor = 0.065;
-    controls.minDistance = 2.15;
-    controls.maxDistance = 6.2;
-    controls.minPolarAngle = 0.22;
-    controls.maxPolarAngle = Math.PI * 0.485;
+    controls.dampingFactor = 0.07;
+    controls.minDistance = 2.35;
+    controls.maxDistance = 6.6;
+    controls.minPolarAngle = 0.42;
+    controls.maxPolarAngle = Math.PI * 0.49;
     controls.autoRotate = !isSoftwareGl && stateRef.current.autoRotate;
-    controls.autoRotateSpeed = 1.4;
+    controls.autoRotateSpeed = 1.15;
     controls.update();
 
-    // 3-Point Warm/Cool Luxury Studio Lighting Rig (<= 3 shadow casters)
+    // Balanced High-Contrast 3-Point Studio Lighting (sculpts real leather/mesh shadows)
     const hemiLight = new THREE.HemisphereLight(
-      isDarkInit ? 0x8fb3f0 : 0xffffff,
-      isDarkInit ? 0x162036 : 0xc5d2e8,
-      isDarkInit ? 0.85 : 1.05
+      0xdce6f5,
+      0x182233,
+      0.52
     );
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff4e4, 2.15);
-    keyLight.position.set(4.5, 6.2, 4.2);
+    const keyLight = new THREE.DirectionalLight(0xfff4e6, 1.55);
+    keyLight.position.set(4.6, 5.4, 3.8);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.width = 1024;
     keyLight.shadow.mapSize.height = 1024;
     keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 16;
-    const d = 2.6;
+    keyLight.shadow.camera.far = 15;
+    const d = 2.5;
     keyLight.shadow.camera.left = -d;
     keyLight.shadow.camera.right = d;
     keyLight.shadow.camera.top = d;
     keyLight.shadow.camera.bottom = -d;
-    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.bias = -0.0004;
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(isDarkInit ? 0xe6c08a : 0x6f98df, 1.35);
-    rimLight.position.set(-4.2, 3.4, -3.6);
+    const rimLight = new THREE.DirectionalLight(0x9bc0ff, 0.95);
+    rimLight.position.set(-4.0, 2.8, -3.6);
     scene.add(rimLight);
 
-    const fillLight = new THREE.DirectionalLight(0xd9e6ff, 0.55);
-    fillLight.position.set(-3.0, 2.2, 3.8);
+    const fillLight = new THREE.DirectionalLight(0xc9d7ee, 0.36);
+    fillLight.position.set(-3.0, 1.8, 3.6);
     scene.add(fillLight);
 
-    // Studio Softboxes (RectAreaLight) on hardware GPUs
     const rectLights: THREE.RectAreaLight[] = [];
     if (!isSoftwareGl) {
       RectAreaLightUniformsLib.init();
-      const topSoftbox = new THREE.RectAreaLight(0xfff9f0, 2.2, 4.5, 2.2);
-      topSoftbox.position.set(0.4, 4.2, 1.2);
+      const topSoftbox = new THREE.RectAreaLight(0xfff7ec, 0.85, 4.6, 2.0);
+      topSoftbox.position.set(0.3, 4.2, 1.2);
       topSoftbox.lookAt(0, 0.5, 0);
       scene.add(topSoftbox);
       rectLights.push(topSoftbox);
-
-      const accentSoftbox = new THREE.RectAreaLight(0xe6c08a, 1.4, 2.6, 1.6);
-      accentSoftbox.position.set(-3.4, 1.6, -2.0);
-      accentSoftbox.lookAt(0, 0.5, 0);
-      scene.add(accentSoftbox);
-      rectLights.push(accentSoftbox);
     }
 
-    // Architectural Studio Pedestal & Contact Shadow Grounding
+    // Matte Dark Architectural Studio Pedestal (makes BOTH white and dark shoes pop sharply)
     const stageGroup = new THREE.Group();
-    const plinthGeo = new THREE.CylinderGeometry(1.92, 2.08, 0.16, 64);
+    const plinthGeo = new THREE.CylinderGeometry(2.05, 2.16, 0.09, 64);
     const plinthMat = new THREE.MeshStandardMaterial({
-      color: isDarkInit ? 0x131d32 : 0xfafcff,
-      roughness: 0.42,
-      metalness: 0.12,
+      color: isDarkInit ? 0x161f30 : 0x2a3548,
+      roughness: 0.78,
+      metalness: 0.06,
     });
     const plinthMesh = new THREE.Mesh(plinthGeo, plinthMat);
-    plinthMesh.position.y = -0.08;
+    plinthMesh.position.y = -0.045;
     plinthMesh.receiveShadow = true;
     stageGroup.add(plinthMesh);
 
-    const plinthRingGeo = new THREE.TorusGeometry(1.93, 0.018, 12, 72);
-    plinthRingGeo.rotateX(Math.PI / 2);
-    const plinthRingMat = new THREE.MeshPhysicalMaterial({
-      color: isDarkInit ? 0xe6c08a : 0x1d3a72,
-      roughness: 0.22,
-      metalness: 0.88,
-      anisotropy: 0.75,
+    const plinthRimGeo = new THREE.TorusGeometry(2.05, 0.009, 8, 72);
+    plinthRimGeo.rotateX(Math.PI / 2);
+    const plinthRimMat = new THREE.MeshPhysicalMaterial({
+      color: 0xd9b880,
+      roughness: 0.32,
+      metalness: 0.78,
     });
-    const plinthRing = new THREE.Mesh(plinthRingGeo, plinthRingMat);
-    plinthRing.position.y = 0.005;
-    stageGroup.add(plinthRing);
+    const plinthRim = new THREE.Mesh(plinthRimGeo, plinthRimMat);
+    plinthRim.position.y = 0.001;
+    stageGroup.add(plinthRim);
 
-    // Subtle floating outer studio halo ring for spatial depth
-    const haloGeo = new THREE.TorusGeometry(2.38, 0.006, 8, 96);
-    haloGeo.rotateX(Math.PI / 2);
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: isDarkInit ? 0xe6c08a : 0x1d3a72,
-      transparent: true,
-      opacity: isDarkInit ? 0.28 : 0.18,
-    });
-    const haloRing = new THREE.Mesh(haloGeo, haloMat);
-    haloRing.position.y = 0.02;
-    stageGroup.add(haloRing);
-
-    // Soft radial contact shadow directly beneath the shoe (y = 0.006 avoids Z-fighting)
+    // Soft radial contact shadow directly beneath the shoe sole
     const contactShadowTex = createContactShadowTexture();
-    const shadowPlaneGeo = new THREE.PlaneGeometry(3.25, 1.85);
+    const shadowPlaneGeo = new THREE.PlaneGeometry(3.2, 1.65);
     shadowPlaneGeo.rotateX(-Math.PI / 2);
     const shadowPlaneMat = new THREE.MeshBasicMaterial({
       map: contactShadowTex,
       transparent: true,
-      opacity: 0.56,
+      opacity: 0.48,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
     const shadowPlane = new THREE.Mesh(shadowPlaneGeo, shadowPlaneMat);
-    shadowPlane.position.set(0.05, 0.006, 0);
+    shadowPlane.position.set(0.05, 0.004, 0);
     stageGroup.add(shadowPlane);
 
     scene.add(stageGroup);
 
-    // Shoe Pivot Group
     const shoePivot = new THREE.Group();
-    shoePivot.position.set(0, 0.015, 0);
+    shoePivot.position.set(0, 0.012, 0);
     scene.add(shoePivot);
 
     const builtShoe = buildProceduralShoe({
@@ -338,13 +362,11 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
       renderer.compile(scene, camera);
     }
 
-    // Cancel camera preset glide as soon as the user manually orbits/zooms
     const onControlStart = () => {
       stateRef.current.cameraTransition = null;
     };
     controls.addEventListener('start', onControlStart);
 
-    // WebGL context loss safety
     const onContextLost = (e: Event) => {
       e.preventDefault();
       setWebglError(true);
@@ -355,7 +377,6 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
-    // Frame pacing & render loop (on-demand + software WebGL afterDraw fence sync)
     let disposed = false;
     let frameId = 0;
     let renderBusy = false;
@@ -390,25 +411,23 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     const stepAndRender = (dt: number) => {
       const s = stateRef.current;
 
-      // Smooth damped exploded-view layer separation
       if (Math.abs(s.explodeCurrent - s.explodeTarget) > 0.001) {
-        s.explodeCurrent = THREE.MathUtils.damp(s.explodeCurrent, s.explodeTarget, 7.5, dt);
+        s.explodeCurrent = THREE.MathUtils.damp(s.explodeCurrent, s.explodeTarget, 8, dt);
         if (Math.abs(s.explodeCurrent - s.explodeTarget) <= 0.001) {
           s.explodeCurrent = s.explodeTarget;
         }
         shoeRef.current?.setExplode(s.explodeCurrent);
       }
 
-      // Smooth damped camera preset transition
       if (s.cameraTransition) {
         _targetCamPos.copy(s.cameraTransition.pos);
         _targetOrbit.copy(s.cameraTransition.target);
-        camera.position.x = THREE.MathUtils.damp(camera.position.x, _targetCamPos.x, 6.5, dt);
-        camera.position.y = THREE.MathUtils.damp(camera.position.y, _targetCamPos.y, 6.5, dt);
-        camera.position.z = THREE.MathUtils.damp(camera.position.z, _targetCamPos.z, 6.5, dt);
-        controls.target.x = THREE.MathUtils.damp(controls.target.x, _targetOrbit.x, 6.5, dt);
-        controls.target.y = THREE.MathUtils.damp(controls.target.y, _targetOrbit.y, 6.5, dt);
-        controls.target.z = THREE.MathUtils.damp(controls.target.z, _targetOrbit.z, 6.5, dt);
+        camera.position.x = THREE.MathUtils.damp(camera.position.x, _targetCamPos.x, 7, dt);
+        camera.position.y = THREE.MathUtils.damp(camera.position.y, _targetCamPos.y, 7, dt);
+        camera.position.z = THREE.MathUtils.damp(camera.position.z, _targetCamPos.z, 7, dt);
+        controls.target.x = THREE.MathUtils.damp(controls.target.x, _targetOrbit.x, 7, dt);
+        controls.target.y = THREE.MathUtils.damp(controls.target.y, _targetOrbit.y, 7, dt);
+        controls.target.z = THREE.MathUtils.damp(controls.target.z, _targetOrbit.z, 7, dt);
 
         if (
           camera.position.distanceToSquared(_targetCamPos) < 0.0008 &&
@@ -420,19 +439,9 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
         }
       }
 
-      // Gentle floating levitation when exploded or subtly breathing on GPU
-      if (!isSoftwareGl) {
-        const elapsed = clock.elapsedTime;
-        const floatAmp = s.explodeCurrent > 0.05 ? 0.045 : 0.022;
-        shoePivot.position.y =
-          0.02 + s.explodeCurrent * 0.24 + Math.sin(elapsed * 1.6) * floatAmp;
-        haloRing.rotation.z = elapsed * 0.18;
-      } else {
-        shoePivot.position.y = 0.02 + s.explodeCurrent * 0.24;
-      }
-
-      // Scale contact shadow opacity softly with levitation height
-      shadowPlaneMat.opacity = THREE.MathUtils.clamp(0.56 - s.explodeCurrent * 0.24, 0.22, 0.56);
+      // Gently lift the shoe cleanly only while exploding so outsole never clips the plinth
+      shoePivot.position.y = 0.012 + s.explodeCurrent * 0.56;
+      shadowPlaneMat.opacity = THREE.MathUtils.clamp(0.48 - s.explodeCurrent * 0.24, 0.16, 0.48);
 
       controls.autoRotate = !isSoftwareGl && s.autoRotate && !s.cameraTransition;
       controls.update();
@@ -440,8 +449,7 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     };
 
     const requestRender = () => {
-      if (disposed) return;
-      if (!isSoftwareGl) return; // Hardware GPU runs continuous rAF loop below
+      if (disposed || !isSoftwareGl) return;
       if (renderBusy) {
         renderDirty = true;
         return;
@@ -453,13 +461,11 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
         const dt = Math.min(clock.getDelta(), 0.05) || 0.016;
         stepAndRender(dt);
         const s = stateRef.current;
-        const needsMoreFrames =
+        const needsMore =
           Math.abs(s.explodeCurrent - s.explodeTarget) > 0.001 || Boolean(s.cameraTransition);
         const done = () => {
           renderBusy = false;
-          if (renderDirty || needsMoreFrames) {
-            requestRender();
-          }
+          if (renderDirty || needsMore) requestRender();
         };
         afterDraw(done);
       });
@@ -470,7 +476,6 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     };
     controls.addEventListener('change', onControlsChange);
 
-    // Continuous smooth loop on hardware GPUs; on-demand coalesced rendering on software WebGL
     if (!isSoftwareGl) {
       const tick = () => {
         if (disposed) return;
@@ -483,11 +488,10 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
       requestRender();
     }
 
-    // ResizeObserver for crisp responsive viewport
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        const w = Math.max(Math.floor(entry.contentRect.width), 280);
-        const h = Math.max(Math.floor(entry.contentRect.height), 240);
+        const w = Math.max(Math.floor(entry.contentRect.width), 260);
+        const h = Math.max(Math.floor(entry.contentRect.height), 220);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h, false);
@@ -503,8 +507,7 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
       renderer,
       shoePivot,
       plinthMat,
-      plinthRingMat,
-      haloMat,
+      plinthRimMat,
       hemiLight,
       keyLight,
       rimLight,
@@ -526,12 +529,20 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
 
       shoeRef.current?.dispose();
       shoeRef.current = null;
+      if (glbRootRef.current) {
+        glbRootRef.current.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry?.dispose();
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach((m) => m?.dispose());
+          }
+        });
+        glbRootRef.current = null;
+      }
       plinthGeo.dispose();
       plinthMat.dispose();
-      plinthRingGeo.dispose();
-      plinthRingMat.dispose();
-      haloGeo.dispose();
-      haloMat.dispose();
+      plinthRimGeo.dispose();
+      plinthRimMat.dispose();
       shadowPlaneGeo.dispose();
       shadowPlaneMat.dispose();
       contactShadowTex.dispose();
@@ -542,12 +553,15 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     };
   }, []);
 
-  // 2. Rebuild procedural silhouette smoothly when switching shoe category
+  // 2. Rebuild procedural silhouette & surface grain cleanly when switching category or material finish
   useEffect(() => {
     const ctx = sceneObjectsRef.current;
     if (!ctx) return;
-    if (stateRef.current.category === category) return;
+    if (stateRef.current.category === category && stateRef.current.finish === selectedFinish) {
+      return;
+    }
     stateRef.current.category = category;
+    stateRef.current.finish = selectedFinish;
 
     if (shoeRef.current) {
       ctx.shoePivot.remove(shoeRef.current.root);
@@ -556,50 +570,174 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     const nextShoe = buildProceduralShoe({
       category,
       colorway: stateRef.current.colorway,
-      finish: stateRef.current.finish,
+      finish: selectedFinish,
       maxAnisotropy: ctx.maxAnisotropy,
       isSoftwareGl: ctx.isSoftwareGl,
     });
     nextShoe.setExplode(stateRef.current.explodeCurrent);
+    nextShoe.setHighlightLayer(activeLayerId);
     ctx.shoePivot.add(nextShoe.root);
     shoeRef.current = nextShoe;
     ctx.requestRender();
-  }, [category]);
+  }, [category, selectedFinish]);
 
-  // 3. Apply colorway / finish / explode updates live without recreating WebGL
+  // 3. Apply colorway / layer highlights / explode updates live
   useEffect(() => {
     shoeRef.current?.applyColorway(selectedColorway);
     sceneObjectsRef.current?.requestRender();
   }, [selectedColorway]);
 
   useEffect(() => {
-    shoeRef.current?.applyFinish(selectedFinish);
+    shoeRef.current?.setHighlightLayer(activeLayerId);
     sceneObjectsRef.current?.requestRender();
-  }, [selectedFinish]);
+  }, [activeLayerId]);
 
   useEffect(() => {
     sceneObjectsRef.current?.requestRender();
   }, [explodeTarget, autoRotate]);
 
-  // 4. Sync Studio Environment Background & Pedestal with Light / Dark Theme
+  // 3b. Load real GLB/GLTF 3D model when provided via product.model3dUrl or local upload
+  useEffect(() => {
+    const ctx = sceneObjectsRef.current;
+    if (!ctx) return;
+
+    const cleanupGlb = () => {
+      if (glbRootRef.current) {
+        ctx.shoePivot.remove(glbRootRef.current);
+        glbRootRef.current.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry?.dispose();
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach((m) => m?.dispose());
+          }
+        });
+        glbRootRef.current = null;
+      }
+    };
+
+    if (!effectiveGlbUrl) {
+      cleanupGlb();
+      if (shoeRef.current) shoeRef.current.root.visible = true;
+      setGlbState('idle');
+      setGlbError(null);
+      ctx.requestRender();
+      return;
+    }
+
+    let cancelled = false;
+    setGlbState('loading');
+    setGlbError(null);
+
+    const loader = new GLTFLoader();
+    loader.load(
+      effectiveGlbUrl,
+      (gltf) => {
+        if (cancelled || !sceneObjectsRef.current) return;
+        cleanupGlb();
+
+        const root = gltf.scene;
+        const box = new THREE.Box3().setFromObject(root);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+
+        const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+        const targetSpan = 2.45;
+        const scale = targetSpan / maxDim;
+        root.scale.setScalar(scale);
+
+        // Recalculate box after scaling so sole rests cleanly on plinth y = 0.008
+        const scaledBox = new THREE.Box3().setFromObject(root);
+        const scaledCenter = new THREE.Vector3();
+        scaledBox.getCenter(scaledCenter);
+        root.position.x -= scaledCenter.x;
+        root.position.z -= scaledCenter.z;
+        root.position.y -= scaledBox.min.y;
+
+        root.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.castShadow = !ctx.isSoftwareGl;
+            obj.receiveShadow = !ctx.isSoftwareGl;
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach((m) => {
+              if (m instanceof THREE.MeshStandardMaterial && m.map) {
+                m.map.anisotropy = ctx.maxAnisotropy;
+              }
+            });
+          }
+        });
+
+        if (shoeRef.current) {
+          shoeRef.current.root.visible = false;
+        }
+        stateRef.current.explodeTarget = 0;
+        stateRef.current.explodeCurrent = 0;
+        setExplodeTarget(0);
+        setActiveLayerId(null);
+
+        ctx.shoePivot.add(root);
+        glbRootRef.current = root;
+        setGlbState('loaded');
+        setActiveTab('views');
+        stateRef.current.cameraTransition = {
+          pos: new THREE.Vector3(...CAMERA_PRESETS[0].position),
+          target: new THREE.Vector3(0, 0.45, 0),
+        };
+        ctx.requestRender();
+      },
+      undefined,
+      () => {
+        if (cancelled) return;
+        cleanupGlb();
+        if (shoeRef.current) shoeRef.current.root.visible = true;
+        setGlbState('error');
+        setGlbError('تعذّر تحميل ملف 3D — تأكد أنه بصيغة .glb أو .gltf صالحة');
+        ctx.requestRender();
+      }
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveGlbUrl]);
+
+  const handleGlbFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/\.(glb|gltf)$/i.test(file.name)) {
+      setGlbError('يرجى اختيار ملف بصيغة .glb أو .gltf فقط');
+      setGlbState('error');
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setLocalGlbName(file.name);
+    setLocalGlbUrl(url);
+  };
+
+  const handleClearLocalGlb = () => {
+    setLocalGlbUrl(null);
+    setLocalGlbName(null);
+  };
+
+  // 4. Sync Studio Contrast with Light / Dark Theme (stays deep enough for white shoes to pop)
   useEffect(() => {
     const ctx = sceneObjectsRef.current;
     if (!ctx) return;
     const isDark = theme === 'dark';
-    const bgHex = isDark ? 0x0c1322 : 0xeef3fb;
+    const bgHex = isDark ? 0x0f1624 : 0x20293a;
     _bgColor.setHex(bgHex);
     ctx.scene.background = _bgColor.clone();
     if (ctx.scene.fog instanceof THREE.FogExp2) {
       ctx.scene.fog.color.setHex(bgHex);
     }
-    ctx.plinthMat.color.setHex(isDark ? 0x131d32 : 0xfafcff);
-    ctx.plinthRingMat.color.setHex(isDark ? 0xe6c08a : 0x1d3a72);
-    ctx.haloMat.color.setHex(isDark ? 0xe6c08a : 0x1d3a72);
-    ctx.haloMat.opacity = isDark ? 0.28 : 0.18;
-    ctx.hemiLight.color.setHex(isDark ? 0x8fb3f0 : 0xffffff);
-    ctx.hemiLight.groundColor.setHex(isDark ? 0x162036 : 0xc5d2e8);
-    ctx.hemiLight.intensity = isDark ? 0.85 : 1.05;
-    ctx.rimLight.color.setHex(isDark ? 0xe6c08a : 0x6f98df);
+    ctx.plinthMat.color.setHex(isDark ? 0x161f30 : 0x2a3548);
+    ctx.plinthRimMat.color.setHex(0xd9b880);
+    ctx.hemiLight.color.setHex(0xdce6f5);
+    ctx.hemiLight.groundColor.setHex(0x182233);
+    ctx.hemiLight.intensity = 0.52;
+    ctx.rimLight.color.setHex(0x9bc0ff);
     ctx.requestRender();
   }, [theme]);
 
@@ -612,220 +750,357 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     sceneObjectsRef.current?.requestRender();
   };
 
+  const handleSelectLayer = (layer: ShoeLayerSpec) => {
+    const next = activeLayerId === layer.id ? null : layer.id;
+    setActiveLayerId(next);
+    if (next && explodeTarget < 0.6) {
+      setExplodeTarget(0.75);
+      // Tilt slightly to view all exploded layers clearly
+      handleSelectPreset({
+        id: 'hero',
+        label: 'منظور',
+        position: [3.65, 1.48, 3.25],
+        target: [0.02, 0.72, 0],
+      });
+    }
+  };
+
   const handleResetView = () => {
     setExplodeTarget(0);
-    setAutoRotate(true);
+    setActiveLayerId(null);
+    setAutoRotate(variant !== 'pdp');
     handleSelectPreset(CAMERA_PRESETS[0]);
   };
 
+  const activeLayerSpec = SHOE_LAYER_SPECS.find((l) => l.id === activeLayerId) || null;
+
   const heightClass =
     variant === 'showroom'
-      ? 'h-full min-h-[420px]'
+      ? 'h-full min-h-[340px]'
       : variant === 'pdp'
         ? 'aspect-[4/3] min-h-[340px]'
-        : 'h-full min-h-[360px] sm:min-h-[430px] lg:min-h-[470px]';
+        : 'h-full min-h-[360px] sm:min-h-[430px]';
 
-  // Surface colors over WebGL strictly avoid backdrop-filter for smooth rendering
-  const hudSurface =
-    theme === 'dark'
-      ? 'bg-[#0E1628]/92 border-[#E6C08A]/25 text-zinc-100'
-      : 'bg-white/94 border-[#1D3A72]/18 text-[#0F172A]';
+  // Crisp dark studio HUD surface over the dark studio canvas (no backdrop-blur)
+  const hudSurface = 'bg-[#101827]/92 border-white/15 text-zinc-100';
 
   return (
     <div
-      className={`relative w-full overflow-hidden rounded-2xl border border-[#1D3A72]/15 dark:border-[#E6C08A]/20 select-none ${heightClass} ${className}`}
-      style={{
-        background:
-          theme === 'dark'
-            ? 'radial-gradient(circle at 50% 35%, #16233d 0%, #0c1322 72%)'
-            : 'radial-gradient(circle at 50% 35%, #f8fbff 0%, #e7effa 76%)',
-      }}
+      className={`relative w-full overflow-hidden rounded-2xl border border-white/10 select-none ${heightClass} ${className}`}
+      style={{ backgroundColor: theme === 'dark' ? '#0F1624' : '#20293A' }}
     >
-      {/* Isolated WebGL Canvas Container */}
+      {/* Isolated WebGL Canvas */}
       <div
         ref={canvasMountRef}
         className="w-full h-full cursor-grab active:cursor-grabbing touch-none"
-        aria-label={title ? `مجسم ثلاثي الأبعاد لحذاء ${title}` : 'مجسم ثلاثي الأبعاد تفاعلي'}
+        aria-label={title ? `نموذج تفاعلي ثلاثي الأبعاد لتفاصيل ${title}` : 'نموذج ثلاثي الأبعاد تفاعلي'}
       />
 
-      {/* Graceful WebGL Fallback */}
+      {/* Graceful Fallback */}
       {webglError && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[#EEF3FB] dark:bg-[#0C1322] z-20">
-          <Box className="w-10 h-10 text-[#1D3A72] dark:text-[#E6C08A] mb-3" />
-          <p className="font-display font-bold text-sm text-[#0F172A] dark:text-zinc-100">
-            المتصفح لا يدعم العرض ثلاثي الأبعاد حالياً
+        <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[#151E2E] z-20 text-white">
+          <Box className="w-9 h-9 text-[#E6C08A] mb-2" />
+          <p className="font-display font-bold text-sm">
+            العرض ثلاثي الأبعاد غير متاح على هذا المتصفح
           </p>
-          <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1 max-w-xs">
-            يمكنك تفعيل تسريع الرسوميات في المتصفح أو استعراض صور الاستوديو عالية الدقة.
+          <p className="text-xs text-zinc-300 mt-1 max-w-xs">
+            يمكنك تصفح صور الاستوديو الحقيقية بوضوح عالٍ من الأعلى.
           </p>
         </div>
       )}
 
-      {/* Minimal Top-Right Spec Label (Unobstructive, No Backdrop-Blur over WebGL) */}
-      {(title || onOpenShowroom) && (
-        <div className="pointer-events-none absolute top-3 inset-x-3 z-10 flex items-start justify-between gap-2">
-          {title ? (
-            <div
-              className={`pointer-events-auto rounded-xl border px-3 py-1.5 shadow-sm max-w-[68%] ${hudSurface}`}
-            >
-              <div className="flex items-center gap-1.5 text-[11px] font-bold">
-                <Box className="w-3.5 h-3.5 text-[#1D3A72] dark:text-[#E6C08A] shrink-0" />
-                <span className="truncate">{title}</span>
-              </div>
-              {subtitle && (
-                <p className="text-[10px] opacity-75 truncate mt-0.5">{subtitle}</p>
-              )}
+      {/* Minimal Top Overlay */}
+      <div className="pointer-events-none absolute top-3 inset-x-3 z-10 flex items-start justify-between gap-2">
+        <div className="pointer-events-auto flex items-center gap-2 max-w-[62%]">
+          {referenceImageUrl && (
+            <div className="w-10 h-10 rounded-xl overflow-hidden border border-white/20 bg-white shadow-sm shrink-0">
+              <img
+                src={referenceImageUrl}
+                alt={title || 'صورة المنتج'}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
             </div>
-          ) : (
-            <span />
           )}
-
-          <div className="pointer-events-auto flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setAutoRotate((prev) => !prev)}
-              aria-label={autoRotate ? 'إيقاف التدوير التلقائي' : 'تشغيل التدوير التلقائي'}
-              title={autoRotate ? 'إيقاف التدوير' : 'تدوير تلقائي 360°'}
-              className={`w-8 h-8 rounded-lg border inline-flex items-center justify-center shadow-sm transition-colors cursor-pointer ${hudSurface}`}
-            >
-              {autoRotate ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleResetView}
-              aria-label="إعادة ضبط الكاميرا"
-              title="إعادة ضبط العرض"
-              className={`w-8 h-8 rounded-lg border inline-flex items-center justify-center shadow-sm transition-colors cursor-pointer ${hudSurface}`}
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-
-            {onOpenShowroom && (
-              <button
-                type="button"
-                onClick={onOpenShowroom}
-                aria-label="فتح استوديو 3D بملء الشاشة"
-                title="فتح استوديو 3D بملء الشاشة"
-                className="h-8 px-2.5 rounded-lg bg-[#142B57] dark:bg-[#E6C08A] text-white dark:text-[#0B101B] text-[11px] font-bold inline-flex items-center gap-1 shadow-sm hover:brightness-110 transition-all cursor-pointer whitespace-nowrap"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">استوديو 3D</span>
-              </button>
-            )}
+          <div className={`rounded-xl border px-3 py-1.5 shadow-sm min-w-0 ${hudSurface}`}>
+            <p className="text-xs font-bold truncate leading-tight flex items-center gap-1.5">
+              {glbState === 'loading' && <Loader2 className="w-3 h-3 animate-spin text-[#E6C08A] shrink-0" />}
+              <span className="truncate">
+                {isRealGlbActive
+                  ? localGlbName || title || 'نموذج 3D حقيقي'
+                  : 'مجسم توضيحي للطبقات (وليس صورة مطابقة)'}
+              </span>
+            </p>
+            <p className="text-[10px] text-zinc-300 truncate mt-0.5">
+              {glbError
+                ? glbError
+                : isRealGlbActive
+                  ? 'نموذج .glb حقيقي · اسحب للتدوير 360°'
+                  : 'لعرض شكل المنتج الفعلي بتفاصيله ارفع ملف .glb'}
+            </p>
           </div>
         </div>
-      )}
 
-      {/* Unified Collapsible Bottom Control Dock (Zero Center / Flank Occlusion) */}
-      <div className="pointer-events-none absolute bottom-3 inset-x-3 z-10 flex flex-col items-center">
+        <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".glb,.gltf"
+            onChange={handleGlbFileSelect}
+            className="hidden"
+          />
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            title="رفع نموذج 3D حقيقي بصيغة .glb أو .gltf للمعاينة"
+            className="h-8 px-2.5 rounded-lg bg-[#E6C08A] text-[#0B101B] text-[11px] font-bold inline-flex items-center gap-1 shadow-sm hover:brightness-105 transition-all cursor-pointer whitespace-nowrap"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{isRealGlbActive ? 'تغيير .glb' : 'تحميل .glb'}</span>
+          </button>
+
+          {localGlbUrl && (
+            <button
+              type="button"
+              onClick={handleClearLocalGlb}
+              aria-label="إزالة ملف 3D المحلي"
+              title="العودة للمجسم التوضيحي"
+              className={`w-8 h-8 rounded-lg border inline-flex items-center justify-center shadow-sm transition-colors hover:bg-red-500/20 text-red-300 cursor-pointer ${hudSurface}`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setAutoRotate((prev) => !prev)}
+            aria-label={autoRotate ? 'إيقاف التدوير التلقائي' : 'تشغيل التدوير التلقائي'}
+            title={autoRotate ? 'إيقاف التدوير' : 'تدوير تلقائي'}
+            className={`w-8 h-8 rounded-lg border inline-flex items-center justify-center shadow-sm transition-colors hover:bg-white/10 cursor-pointer ${hudSurface}`}
+          >
+            {autoRotate ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleResetView}
+            aria-label="إعادة ضبط الزاوية"
+            title="إعادة ضبط"
+            className={`w-8 h-8 rounded-lg border inline-flex items-center justify-center shadow-sm transition-colors hover:bg-white/10 cursor-pointer ${hudSurface}`}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+
+          {onOpenShowroom && (
+            <button
+              type="button"
+              onClick={onOpenShowroom}
+              aria-label="فتح ملء الشاشة"
+              title="ملء الشاشة"
+              className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shadow-sm hover:bg-white/10 transition-all cursor-pointer whitespace-nowrap ${hudSurface}`}
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">تكبير</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Compact Single-Tier Collapsible Bottom Dock (No scrollbar, zero sole overlap) */}
+      <div className="pointer-events-none absolute bottom-2.5 inset-x-2.5 z-10 flex flex-col items-center">
         <button
           type="button"
           onClick={() => setDockExpanded((prev) => !prev)}
           aria-expanded={dockExpanded}
-          className={`pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-t-lg border border-b-0 text-[11px] font-semibold shadow-sm transition-colors cursor-pointer ${
-            dockExpanded ? '' : 'rounded-b-lg border-b'
+          className={`pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 border text-[11px] font-semibold shadow-sm transition-colors cursor-pointer ${
+            dockExpanded ? 'rounded-t-lg border-b-0' : 'rounded-lg'
           } ${hudSurface}`}
         >
           {dockExpanded ? (
             <>
               <ChevronDown className="w-3.5 h-3.5" />
-              <span>إخفاء أدوات 3D</span>
+              <span>إخفاء الأدوات</span>
             </>
           ) : (
             <>
               <ChevronUp className="w-3.5 h-3.5" />
-              <span>تخصيص 3D · الألوان والتفكيك</span>
+              <span>أدوات 3D · الطبقات والخامات</span>
             </>
           )}
         </button>
 
         {dockExpanded && (
-          <div
-            className={`pointer-events-auto w-full max-w-[680px] rounded-xl border px-3 py-2.5 shadow-lg space-y-2.5 ${hudSurface}`}
-          >
-            {/* Row 1: Camera Presets + Colorway Swatches */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1 overflow-x-auto">
-                {CAMERA_PRESETS.map((preset) => {
-                  const isActive = activePreset === preset.id;
-                  return (
+          <div className={`pointer-events-auto w-full max-w-[640px] rounded-xl border shadow-xl overflow-hidden ${hudSurface}`}>
+            {/* Compact Mode Tabs */}
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-white/10">
+              <div className="flex items-center gap-1">
+                {!isRealGlbActive && (
+                  <>
                     <button
-                      key={preset.id}
                       type="button"
-                      onClick={() => handleSelectPreset(preset)}
-                      className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        isActive
-                          ? 'bg-[#1D3A72] text-white dark:bg-[#E6C08A] dark:text-[#0B101B]'
-                          : 'hover:bg-black/5 dark:hover:bg-white/10 opacity-80'
+                      onClick={() => setActiveTab('layers')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                        activeTab === 'layers'
+                          ? 'bg-[#E6C08A] text-[#0B101B]'
+                          : 'text-zinc-300 hover:text-white'
                       }`}
                     >
-                      {preset.label}
+                      <Layers className="w-3 h-3" />
+                      <span>الطبقات</span>
                     </button>
-                  );
-                })}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('style')}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                        activeTab === 'style'
+                          ? 'bg-[#E6C08A] text-[#0B101B]'
+                          : 'text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      <Palette className="w-3 h-3" />
+                      <span>اللون والخامة</span>
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('views')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    activeTab === 'views' || isRealGlbActive
+                      ? 'bg-[#E6C08A] text-[#0B101B]'
+                      : 'text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  <Camera className="w-3 h-3" />
+                  <span>الزوايا</span>
+                </button>
               </div>
 
-              {/* Live 3D Colorway Swatches */}
-              <div className="flex items-center gap-1.5" role="group" aria-label="ألوان المجسم ثلاثي الأبعاد">
-                {SHOE_COLORWAYS.map((cw) => {
-                  const active = selectedColorway.id === cw.id;
-                  return (
-                    <button
-                      key={cw.id}
-                      type="button"
-                      onClick={() => setSelectedColorway(cw)}
-                      title={cw.label}
-                      aria-label={cw.label}
-                      aria-pressed={active}
-                      className={`w-5 h-5 rounded-full border transition-transform cursor-pointer ${
-                        active
-                          ? 'scale-115 ring-2 ring-[#1D3A72] dark:ring-[#E6C08A] ring-offset-1 ring-offset-white dark:ring-offset-[#0E1628]'
-                          : 'border-black/20 dark:border-white/25 hover:scale-110'
-                      }`}
-                      style={{ backgroundColor: cw.swatchHex }}
-                    />
-                  );
-                })}
-              </div>
+              <span className="text-[10px] text-zinc-400 hidden sm:inline whitespace-nowrap">
+                اسحب للتدوير · عجلة للتقريب
+              </span>
             </div>
 
-            {/* Row 2: Material Finish + Exploded View Slider */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1.5 border-t border-black/10 dark:border-white/10">
-              <div className="flex items-center gap-1">
-                {SHOE_FINISH_OPTIONS.map((opt) => {
-                  const active = selectedFinish === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setSelectedFinish(opt.id)}
-                      className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                        active
-                          ? 'bg-[#1D3A72]/14 dark:bg-[#E6C08A]/20 text-[#1D3A72] dark:text-[#E6C08A] font-bold'
-                          : 'opacity-75 hover:opacity-100'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
+            {/* Tab Content (Clean wrapped pills, ZERO ugly horizontal scrollbar) */}
+            <div className="px-3 py-2">
+              {!isRealGlbActive && activeTab === 'layers' && (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-3">
+                    <span className="text-[11px] font-bold whitespace-nowrap text-zinc-100">تفكيك الحذاء</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={explodeTarget}
+                      onChange={(e) => setExplodeTarget(Number(e.target.value))}
+                      aria-label="نسبة تفكيك طبقات الحذاء"
+                      className="flex-1 accent-[#E6C08A] cursor-pointer"
+                    />
+                    <span className="text-[11px] font-mono-num w-9 text-left text-zinc-300">
+                      {Math.round(explodeTarget * 100)}%
+                    </span>
+                  </div>
 
-              <label className="flex items-center gap-2 text-[11px] font-semibold flex-1 min-w-[160px] max-w-[230px]">
-                <Layers className="w-3.5 h-3.5 text-[#1D3A72] dark:text-[#E6C08A] shrink-0" />
-                <span className="whitespace-nowrap">تفكيك الطبقات</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={explodeTarget}
-                  onChange={(e) => setExplodeTarget(Number(e.target.value))}
-                  aria-label="نسبة تفكيك طبقات الحذاء ثلاثي الأبعاد"
-                  className="w-full accent-[#1D3A72] dark:accent-[#E6C08A] cursor-pointer"
-                />
-              </label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {SHOE_LAYER_SPECS.map((layer) => {
+                      const active = activeLayerId === layer.id;
+                      return (
+                        <button
+                          key={layer.id}
+                          type="button"
+                          onClick={() => handleSelectLayer(layer)}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors whitespace-nowrap cursor-pointer ${
+                            active
+                              ? 'bg-[#E6C08A]/20 border-[#E6C08A] text-[#E6C08A]'
+                              : 'border-white/15 text-zinc-200 hover:border-white/40'
+                          }`}
+                        >
+                          {layer.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {activeLayerSpec && (
+                    <p className="text-[11px] text-[#E6C08A] leading-snug">
+                      <strong>{activeLayerSpec.label}:</strong> {activeLayerSpec.detail}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {!isRealGlbActive && activeTab === 'style' && (
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-1.5" role="group" aria-label="اختر اللون">
+                    {SHOE_COLORWAYS.map((cw) => {
+                      const active = selectedColorway.id === cw.id;
+                      return (
+                        <button
+                          key={cw.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedColorway(cw);
+                            onColorwaySelect?.(cw);
+                          }}
+                          title={cw.label}
+                          aria-label={cw.label}
+                          aria-pressed={active}
+                          className={`w-6 h-6 rounded-full border transition-transform cursor-pointer ${
+                            active
+                              ? 'scale-110 ring-2 ring-[#E6C08A] ring-offset-1 ring-offset-[#101827]'
+                              : 'border-white/30 hover:scale-105'
+                          }`}
+                          style={{ backgroundColor: cw.swatchHex }}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    {SHOE_FINISH_OPTIONS.map((opt) => {
+                      const active = selectedFinish === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setSelectedFinish(opt.id)}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                            active
+                              ? 'bg-[#E6C08A]/20 text-[#E6C08A]'
+                              : 'text-zinc-300 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {(isRealGlbActive || activeTab === 'views') && (
+                <div className="grid grid-cols-4 gap-1.5">
+                  {CAMERA_PRESETS.map((preset) => {
+                    const isActive = activePreset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => handleSelectPreset(preset)}
+                        className={`py-1.5 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                          isActive
+                            ? 'bg-[#E6C08A] text-[#0B101B]'
+                            : 'bg-white/[0.08] text-zinc-200 hover:bg-white/[0.15]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}

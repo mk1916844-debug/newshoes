@@ -32,6 +32,7 @@ export interface GalleryAngleSlide {
 
 interface ProductGalleryCarouselProps {
   imageUrl: string;
+  model3dUrl?: string;
   /** Optional additional real product photos; when provided, they are used directly for extra angles */
   galleryImages?: string[];
   productName: string;
@@ -49,6 +50,7 @@ const ORBIT_SPRING = { stiffness: 260, damping: 26, mass: 0.55 };
 
 export const ProductGalleryCarousel: React.FC<ProductGalleryCarouselProps> = ({
   imageUrl,
+  model3dUrl,
   galleryImages,
   productName,
   material,
@@ -410,7 +412,7 @@ export const ProductGalleryCarousel: React.FC<ProductGalleryCarouselProps> = ({
               }`}
             >
               <Box className="w-3.5 h-3.5" />
-              <span>عرض 3D تفاعلي</span>
+              <span>تشريح الخامة 3D</span>
             </button>
           </div>
 
@@ -477,7 +479,7 @@ export const ProductGalleryCarousel: React.FC<ProductGalleryCarouselProps> = ({
             </div>
           ) : (
             <span className="text-[11px] text-zinc-600 dark:text-zinc-400">
-              اسحب لتدوير المجسم 360° · فكّك الطبقات من الأسفل
+              اسحب 360° · اضغط على أي طبقة للتعرف على الخامة
             </span>
           )}
         </div>
@@ -489,8 +491,12 @@ export const ProductGalleryCarousel: React.FC<ProductGalleryCarouselProps> = ({
               colorLabel={selectedColor}
               title={productName}
               subtitle={material ? `خامة: ${material}` : undefined}
+              referenceImageUrl={imageUrl}
+              model3dUrl={model3dUrl}
               theme={theme}
               variant="pdp"
+              defaultTab="layers"
+              defaultCollapsed={false}
               onOpenShowroom={onOpenShowroom3D}
             />
           </div>

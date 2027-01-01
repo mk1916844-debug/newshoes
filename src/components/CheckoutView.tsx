@@ -1,11 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   CheckCircle2,
   CreditCard,
+  ExternalLink,
   ImagePlus,
+  Loader2,
   LogIn,
+  MapPin,
   MessageCircle,
+  ShieldCheck,
   Trash2,
   Truck,
 } from 'lucide-react';
@@ -20,6 +25,16 @@ import {
   type Order,
   type PaymentMethod,
 } from '../types/store';
+import {
+  buildOsmEmbedUrl,
+  formatStructuredAddress,
+  parseSavedAddress,
+  validateEgyptianPhone,
+  validateStructuredAddress,
+  verifyAddressWithOSM,
+  type AddressFieldErrors,
+  type OsmVerificationResult,
+} from '../utils/addressValidator';
 import { compressReceiptImage } from '../utils/imageCompress';
 import { ShoeImage } from './ShoeImage';
 
@@ -49,8 +64,21 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
 
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
+  const [phoneError, setPhoneError] = useState('');
   const [governorate, setGovernorate] = useState('القاهرة');
-  const [address, setAddress] = useState('');
+  const [cityArea, setCityArea] = useState('');
+  const [street, setStreet] = useState('');
+  const [building, setBuilding] = useState('');
+  const [apartment, setApartment] = useState('');
+  const [landmark, setLandmark] = useState('');
+  const [addressErrors, setAddressErrors] = useState<AddressFieldErrors>({});
+  const [osmResult, setOsmResult] = useState<OsmVerificationResult>({
+    status: 'idle',
+    message: '',
+  });
+  const [verifiedKey, setVerifiedKey] = useState('');
+  const [prefilledProfile, setPrefilledProfile] = useState(false);
+
   const [notes, setNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
   const [paymentReference, setPaymentReference] = useState('');
@@ -68,18 +96,51 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     address: string;
     paymentMethod: PaymentMethod;
     itemsSummary: string;
+    osmUrl?: string;
   } | null>(null);
 
   useEffect(() => {
+    if (prefilledProfile) return;
     if (userProfile) {
       setCustomerName((prev) => prev || userProfile.displayName || '');
       setPhone((prev) => prev || userProfile.phone || '');
       setGovernorate((prev) => (userProfile.governorate ? userProfile.governorate : prev));
-      setAddress((prev) => prev || userProfile.address || '');
+      if (userProfile.address) {
+        const parsed = parseSavedAddress(userProfile.address);
+        setCityArea((prev) => prev || parsed.cityArea);
+        setStreet((prev) => prev || parsed.street);
+        setBuilding((prev) => prev || parsed.building);
+        setApartment((prev) => prev || parsed.apartment);
+        setLandmark((prev) => prev || parsed.landmark);
+      }
+      setPrefilledProfile(true);
     } else if (user) {
       setCustomerName((prev) => prev || user.displayName || '');
     }
-  }, [user, userProfile]);
+  }, [user, userProfile, prefilledProfile]);
+
+  const currentAddressKey = `${governorate.trim()}|${cityArea.trim()}|${street.trim()}`.toLowerCase();
+
+  // Reset map verification badge whenever core location fields change
+  useEffect(() => {
+    if (verifiedKey && verifiedKey !== currentAddressKey && osmResult.status !== 'idle') {
+      setOsmResult({ status: 'idle', message: '' });
+      setVerifiedKey('');
+    }
+  }, [currentAddressKey, verifiedKey, osmResult.status]);
+
+  const formattedAddress = useMemo(
+    () =>
+      formatStructuredAddress({
+        governorate,
+        cityArea,
+        street,
+        building,
+        apartment,
+        landmark,
+      }),
+    [governorate, cityArea, street, building, apartment, landmark]
+  );
 
   const discount = appliedCoupon
     ? appliedCoupon.type === 'percent'
@@ -96,6 +157,111 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   const shippingFee = freeShippingApplied ? 0 : rawShippingFee;
   const total = netSubtotal + shippingFee;
 
+  const runOsmCheck = async (): Promise<OsmVerificationResult> => {
+    setOsmResult({ status: 'checking', message: 'جاري التحقق من العنوان على الخريطة...' });
+    const res = await verifyAddressWithOSM(governorate, cityArea, street);
+    setOsmResult(res);
+    setVerifiedKey(currentAddressKey);
+    return res;
+  };
+
+  const handleManualVerifyAddress = async () => {
+    setErrorText('');
+    const localCheck = validateStructuredAddress({
+      governorate,
+      cityArea,
+      street,
+      building,
+      apartment,
+      landmark,
+    });
+    setAddressErrors(localCheck.errors);
+
+    if (localCheck.errors.cityArea || localCheck.errors.street || localCheck.errors.governorate) {
+      setOsmResult({ status: 'idle', message: '' });
+      setErrorText(
+        localCheck.errors.governorate ||
+          localCheck.errors.cityArea ||
+          localCheck.errors.street ||
+          'يرجى تصحيح بيانات المنطقة والشارع أولاً.'
+      );
+      return;
+    }
+
+    const res = await runOsmCheck();
+    if (res.status === 'verified') {
+      showToast('تم التحقق من العنوان على الخريطة بنجاح');
+    } else if (res.status === 'mismatch' || res.status === 'not_found') {
+      setErrorText(res.message);
+    } else {
+      showToast(res.message, 'info');
+    }
+  };
+
+  const verifyBeforeProceeding = async (): Promise<{
+    ok: boolean;
+    normalizedPhone: string;
+    finalAddress: string;
+    osmUrl?: string;
+  }> => {
+    setErrorText('');
+    setPhoneError('');
+    setAddressErrors({});
+
+    if (customerName.trim().length < 2) {
+      setErrorText('يرجى إدخال الاسم الكامل بشكل صحيح.');
+      return { ok: false, normalizedPhone: '', finalAddress: '' };
+    }
+
+    const phoneCheck = validateEgyptianPhone(phone);
+    if (!phoneCheck.valid) {
+      const msg = phoneCheck.error || 'رقم الموبايل غير صحيح.';
+      setPhoneError(msg);
+      setErrorText(msg);
+      return { ok: false, normalizedPhone: '', finalAddress: '' };
+    }
+
+    const localAddr = validateStructuredAddress({
+      governorate,
+      cityArea,
+      street,
+      building,
+      apartment,
+      landmark,
+    });
+    setAddressErrors(localAddr.errors);
+    if (!localAddr.valid) {
+      const firstErr =
+        localAddr.errors.governorate ||
+        localAddr.errors.cityArea ||
+        localAddr.errors.street ||
+        localAddr.errors.building ||
+        localAddr.errors.apartment ||
+        localAddr.errors.landmark ||
+        'يرجى كتابة عنوان توصيل حقيقي وكامل.';
+      setErrorText(firstErr);
+      return { ok: false, normalizedPhone: '', finalAddress: '' };
+    }
+
+    // Real-world map check via free OpenStreetMap Nominatim
+    let checkRes = osmResult;
+    if (verifiedKey !== currentAddressKey || checkRes.status === 'idle') {
+      checkRes = await runOsmCheck();
+    }
+
+    if (checkRes.status === 'not_found' || checkRes.status === 'mismatch') {
+      setErrorText(checkRes.message);
+      return { ok: false, normalizedPhone: '', finalAddress: '' };
+    }
+
+    return {
+      ok: true,
+      normalizedPhone: phoneCheck.normalized,
+      finalAddress: localAddr.formattedAddress,
+      osmUrl: checkRes.status === 'verified' ? checkRes.osmUrl : undefined,
+    };
+  };
+
   const guestWhatsAppCheckoutUrl = useMemo(() => {
     const storeName = settings.storeName || 'New Shoes';
     const itemsList = cart.map(
@@ -107,7 +273,10 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       customerName.trim() ? `• الاسم: ${customerName.trim()}` : '',
       phone.trim() ? `• الموبايل: ${phone.trim()}` : '',
       `• المحافظة: ${governorate}`,
-      address.trim() ? `• العنوان: ${address.trim()}` : '',
+      formattedAddress ? `• العنوان: ${formattedAddress}` : '',
+      osmResult.status === 'verified' && osmResult.osmUrl
+        ? `• رابط الموقع المؤكد: ${osmResult.osmUrl}`
+        : '',
       notes.trim() ? `• ملاحظات: ${notes.trim()}` : '',
       `• طريقة الدفع: ${PAYMENT_METHOD_LABELS[paymentMethod]}`,
       paymentMethod !== 'cod' && paymentReference.trim()
@@ -130,7 +299,8 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     customerName,
     phone,
     governorate,
-    address,
+    formattedAddress,
+    osmResult,
     notes,
     paymentMethod,
     paymentReference,
@@ -140,6 +310,48 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     shippingFee,
     total,
   ]);
+
+  const handleGuestWhatsAppClick = async () => {
+    setSubmitting(true);
+    try {
+      const check = await verifyBeforeProceeding();
+      if (!check.ok) return;
+      const storeName = settings.storeName || 'New Shoes';
+      const itemsList = cart.map(
+        (i, idx) =>
+          `${idx + 1}. ${i.name} (مقاس ${i.size} / ${i.color}) × ${i.quantity} — ${formatEGP(i.price * i.quantity)}`
+      );
+      const lines = [
+        `مرحباً ${storeName}، أريد إتمام هذا الطلب:`,
+        `• الاسم: ${customerName.trim()}`,
+        `• الموبايل: ${check.normalizedPhone}`,
+        `• المحافظة: ${governorate}`,
+        `• العنوان: ${check.finalAddress}`,
+        check.osmUrl ? `• موقع مؤكد على الخريطة: ${check.osmUrl}` : '',
+        notes.trim() ? `• ملاحظات: ${notes.trim()}` : '',
+        `• طريقة الدفع: ${PAYMENT_METHOD_LABELS[paymentMethod]}`,
+        paymentMethod !== 'cod' && paymentReference.trim()
+          ? `• رقم مرجع التحويل: ${paymentReference.trim()}`
+          : '',
+        '',
+        'المنتجات:',
+        ...itemsList,
+        '',
+        `المجموع الفرعي: ${formatEGP(cartSubtotal)}`,
+        appliedCoupon ? `الخصم (${appliedCoupon.code}): - ${formatEGP(discount)}` : '',
+        `الشحن (${governorate}): ${shippingFee === 0 ? 'مجاني' : formatEGP(shippingFee)}`,
+        `الإجمالي النهائي: ${formatEGP(total)}`,
+      ].filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''));
+      const url = buildWhatsAppLink(settings.whatsappNumber, lines.join('\n'));
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      anchor.click();
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -155,22 +367,6 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       return;
     }
 
-    if (customerName.trim().length < 2) {
-      setErrorText('يرجى إدخال الاسم الكامل بشكل صحيح.');
-      return;
-    }
-
-    const cleanPhone = phone.replace(/\s+/g, '');
-    if (!/^[0-9+]{8,20}$/.test(cleanPhone)) {
-      setErrorText('يرجى إدخال رقم هاتف صحيح (مثال: 01012345678).');
-      return;
-    }
-
-    if (address.trim().length < 5) {
-      setErrorText('يرجى كتابة العنوان التفصيلي لتسهيل وصول المندوب.');
-      return;
-    }
-
     if (paymentMethod !== 'cod' && paymentReference.trim().length < 3 && !paymentReceiptUrl) {
       setErrorText(
         'يرجى إرفاق صورة إيصال التحويل (سكرين شوت) أو كتابة رقم العملية / الحساب المحوّل منه.'
@@ -180,18 +376,29 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
 
     setSubmitting(true);
     try {
+      const check = await verifyBeforeProceeding();
+      if (!check.ok) {
+        return;
+      }
+
       const now = new Date();
       const orderNumber = `NS-${String(now.getFullYear()).slice(-2)}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+      const notesParts = [notes.trim()];
+      if (check.osmUrl) {
+        notesParts.push(`الموقع المؤكد: ${check.osmUrl}`);
+      }
+      const combinedNotes = notesParts.filter(Boolean).join(' | ').slice(0, 400);
 
       const orderPayload: Omit<Order, 'id' | 'status' | 'stockDeducted' | 'createdAt' | 'updatedAt'> = {
         orderNumber,
         userId: user.uid,
         customerName: customerName.trim(),
         customerEmail: user.email || '',
-        phone: cleanPhone,
+        phone: check.normalizedPhone,
         governorate,
-        address: address.trim(),
-        notes: notes.trim(),
+        address: check.finalAddress,
+        notes: combinedNotes,
         paymentMethod,
         paymentReference: paymentMethod === 'cod' ? '' : paymentReference.trim(),
         paymentReceiptUrl: paymentMethod === 'cod' ? '' : paymentReceiptUrl,
@@ -213,13 +420,13 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
 
       await createOrder(orderPayload);
 
-      // Save customer's shipping info to their profile for faster future checkouts
+      // Save verified shipping info to customer profile for faster future checkouts
       try {
         await updateUserProfile(user.uid, {
           displayName: customerName.trim(),
-          phone: cleanPhone,
+          phone: check.normalizedPhone,
           governorate,
-          address: address.trim(),
+          address: check.finalAddress,
         });
       } catch {
         // Non-blocking profile update
@@ -233,11 +440,12 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
         orderNumber,
         total,
         customerName: customerName.trim(),
-        phone: cleanPhone,
+        phone: check.normalizedPhone,
         governorate,
-        address: address.trim(),
+        address: check.finalAddress,
         paymentMethod,
         itemsSummary,
+        osmUrl: check.osmUrl,
       });
 
       clearCart();
@@ -257,10 +465,13 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       `الاسم: ${confirmedOrder.customerName}`,
       `الهاتف: ${confirmedOrder.phone}`,
       `العنوان: ${confirmedOrder.governorate} - ${confirmedOrder.address}`,
+      confirmedOrder.osmUrl ? `الموقع المؤكد: ${confirmedOrder.osmUrl}` : '',
       `طريقة الدفع: ${PAYMENT_METHOD_LABELS[confirmedOrder.paymentMethod]}`,
       `المنتجات:\n${confirmedOrder.itemsSummary}`,
       `الإجمالي: ${formatEGP(confirmedOrder.total)}`,
-    ].join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     return (
       <div className="py-12 lg:py-16">
@@ -294,6 +505,12 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                 <span className="text-zinc-500 dark:text-zinc-400">المحافظة</span>
                 <span className="font-medium text-[#0F172A] dark:text-zinc-100">
                   {confirmedOrder.governorate}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-zinc-500 dark:text-zinc-400 shrink-0">العنوان</span>
+                <span className="font-medium text-[#0F172A] dark:text-zinc-100 text-left text-xs leading-relaxed">
+                  {confirmedOrder.address}
                 </span>
               </div>
               <div className="flex justify-between pt-2 border-t border-zinc-200 dark:border-zinc-800 font-bold text-[#0F172A] dark:text-zinc-100">
@@ -334,6 +551,11 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       </div>
     );
   }
+
+  const matchedGovInRegions =
+    osmResult.status === 'mismatch' && osmResult.matchedGovernorate
+      ? shippingRegions.find((r) => r.name === osmResult.matchedGovernorate)
+      : undefined;
 
   return (
     <div className="py-8 lg:py-12">
@@ -394,13 +616,20 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
 
               <form
                 onSubmit={handleSubmit}
+                noValidate
                 className="glass-card rounded-2xl p-6 sm:p-8 space-y-6"
               >
-                <div className="flex items-center gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-4">
-                  <Truck className="w-5 h-5 text-[#0F172A] dark:text-zinc-100" />
-                  <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-zinc-100">
-                    بيانات التوصيل
-                  </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-4">
+                  <div className="flex items-center gap-2">
+                    <Truck className="w-5 h-5 text-[#0F172A] dark:text-zinc-100" />
+                    <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-zinc-100">
+                      بيانات التوصيل والتحقق من العنوان
+                    </h2>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>فحص تلقائي للعنوان الحقيقي</span>
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -421,21 +650,40 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
 
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
-                      رقم الموبايل *
+                      رقم الموبايل المصري *
                     </label>
                     <input
                       type="tel"
                       required
-                      maxLength={30}
+                      maxLength={20}
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="01141751758"
+                      onChange={(e) => {
+                        setPhone(e.target.value);
+                        if (phoneError) setPhoneError('');
+                      }}
+                      placeholder="01012345678"
                       dir="ltr"
-                      className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg text-sm text-right font-mono-num placeholder:text-zinc-400 focus:outline-none focus:border-[#1D3A72] dark:focus:border-blue-500"
+                      className={`w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border rounded-lg text-sm text-right font-mono-num placeholder:text-zinc-400 focus:outline-none ${
+                        phoneError
+                          ? 'border-red-500 focus:border-red-500'
+                          : 'border-zinc-300 dark:border-zinc-700 focus:border-[#1D3A72] dark:focus:border-blue-500'
+                      }`}
                     />
+                    {phoneError ? (
+                      <p className="text-[11px] text-red-600 dark:text-red-400">{phoneError}</p>
+                    ) : (
+                      phone.trim().length >= 10 &&
+                      validateEgyptianPhone(phone).valid && (
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>رقم موبايل مصري صحيح</span>
+                        </p>
+                      )
+                    )}
                   </div>
                 </div>
 
+                {/* Governorate + City/Area */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
@@ -443,8 +691,15 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                     </label>
                     <select
                       value={governorate}
-                      onChange={(e) => setGovernorate(e.target.value)}
-                      className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg text-sm focus:outline-none focus:border-[#1D3A72] dark:focus:border-blue-500"
+                      onChange={(e) => {
+                        setGovernorate(e.target.value);
+                        setAddressErrors((prev) => ({ ...prev, governorate: undefined }));
+                      }}
+                      className={`w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border rounded-lg text-sm focus:outline-none ${
+                        addressErrors.governorate
+                          ? 'border-red-500 focus:border-red-500'
+                          : 'border-zinc-300 dark:border-zinc-700 focus:border-[#1D3A72] dark:focus:border-blue-500'
+                      }`}
                     >
                       {shippingRegions.map((region) => (
                         <option key={region.name} value={region.name}>
@@ -470,34 +725,287 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                         </>
                       )}
                     </p>
+                    {addressErrors.governorate && (
+                      <p className="text-[11px] text-red-600 dark:text-red-400">
+                        {addressErrors.governorate}
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
-                      ملاحظات للمندوب (اختياري)
+                      المدينة / الحي / المنطقة *
                     </label>
                     <input
                       type="text"
-                      maxLength={400}
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder="مثال: الاتصال قبل الوصول بساعة"
-                      className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg text-sm placeholder:text-zinc-400 focus:outline-none focus:border-[#1D3A72] dark:focus:border-blue-500"
+                      required
+                      maxLength={80}
+                      value={cityArea}
+                      onChange={(e) => {
+                        setCityArea(e.target.value);
+                        if (addressErrors.cityArea || addressErrors.governorate) {
+                          setAddressErrors((prev) => ({
+                            ...prev,
+                            cityArea: undefined,
+                            governorate: undefined,
+                          }));
+                        }
+                      }}
+                      placeholder="مثال: مدينة نصر / الدقي / سموحة"
+                      className={`w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border rounded-lg text-sm placeholder:text-zinc-400 focus:outline-none ${
+                        addressErrors.cityArea
+                          ? 'border-red-500 focus:border-red-500'
+                          : 'border-zinc-300 dark:border-zinc-700 focus:border-[#1D3A72] dark:focus:border-blue-500'
+                      }`}
                     />
+                    {addressErrors.cityArea && (
+                      <p className="text-[11px] text-red-600 dark:text-red-400">
+                        {addressErrors.cityArea}
+                      </p>
+                    )}
                   </div>
                 </div>
 
+                {/* Street + Building */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
+                      اسم الشارع *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={100}
+                      value={street}
+                      onChange={(e) => {
+                        setStreet(e.target.value);
+                        if (addressErrors.street || addressErrors.governorate) {
+                          setAddressErrors((prev) => ({
+                            ...prev,
+                            street: undefined,
+                            governorate: undefined,
+                          }));
+                        }
+                      }}
+                      placeholder="مثال: شارع عباس العقاد"
+                      className={`w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border rounded-lg text-sm placeholder:text-zinc-400 focus:outline-none ${
+                        addressErrors.street
+                          ? 'border-red-500 focus:border-red-500'
+                          : 'border-zinc-300 dark:border-zinc-700 focus:border-[#1D3A72] dark:focus:border-blue-500'
+                      }`}
+                    />
+                    {addressErrors.street && (
+                      <p className="text-[11px] text-red-600 dark:text-red-400">
+                        {addressErrors.street}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
+                      رقم العمارة / المنزل *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={30}
+                      value={building}
+                      onChange={(e) => {
+                        setBuilding(e.target.value);
+                        if (addressErrors.building) {
+                          setAddressErrors((prev) => ({ ...prev, building: undefined }));
+                        }
+                      }}
+                      placeholder="مثال: 14"
+                      className={`w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border rounded-lg text-sm placeholder:text-zinc-400 focus:outline-none ${
+                        addressErrors.building
+                          ? 'border-red-500 focus:border-red-500'
+                          : 'border-zinc-300 dark:border-zinc-700 focus:border-[#1D3A72] dark:focus:border-blue-500'
+                      }`}
+                    />
+                    {addressErrors.building && (
+                      <p className="text-[11px] text-red-600 dark:text-red-400">
+                        {addressErrors.building}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Apartment / Floor + Landmark */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
+                      الدور / الشقة *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={40}
+                      value={apartment}
+                      onChange={(e) => {
+                        setApartment(e.target.value);
+                        if (addressErrors.apartment) {
+                          setAddressErrors((prev) => ({ ...prev, apartment: undefined }));
+                        }
+                      }}
+                      placeholder="مثال: الدور 3 - شقة 7 أو أرضي"
+                      className={`w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border rounded-lg text-sm placeholder:text-zinc-400 focus:outline-none ${
+                        addressErrors.apartment
+                          ? 'border-red-500 focus:border-red-500'
+                          : 'border-zinc-300 dark:border-zinc-700 focus:border-[#1D3A72] dark:focus:border-blue-500'
+                      }`}
+                    />
+                    {addressErrors.apartment && (
+                      <p className="text-[11px] text-red-600 dark:text-red-400">
+                        {addressErrors.apartment}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
+                      علامة مميزة (اختياري)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={60}
+                      value={landmark}
+                      onChange={(e) => {
+                        setLandmark(e.target.value);
+                        if (addressErrors.landmark) {
+                          setAddressErrors((prev) => ({ ...prev, landmark: undefined }));
+                        }
+                      }}
+                      placeholder="مثال: أمام صيدلية أو مسجد أو مول"
+                      className={`w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border rounded-lg text-sm placeholder:text-zinc-400 focus:outline-none ${
+                        addressErrors.landmark
+                          ? 'border-red-500 focus:border-red-500'
+                          : 'border-zinc-300 dark:border-zinc-700 focus:border-[#1D3A72] dark:focus:border-blue-500'
+                      }`}
+                    />
+                    {addressErrors.landmark && (
+                      <p className="text-[11px] text-red-600 dark:text-red-400">
+                        {addressErrors.landmark}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Free OpenStreetMap Address Verification Bar */}
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/90 dark:bg-zinc-950/70 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300">
+                      <MapPin className="w-4 h-4 text-[#1D3A72] dark:text-[#E6C08A] shrink-0" />
+                      <span>
+                        التأكد الفعلي من وجود الحي والشارع داخل{' '}
+                        <strong className="text-[#0F172A] dark:text-zinc-100">{governorate}</strong>{' '}
+                        على الخريطة
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={osmResult.status === 'checking'}
+                      onClick={() => void handleManualVerifyAddress()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1D3A72] hover:bg-[#142B57] dark:bg-[#E6C08A] dark:hover:bg-[#d8b072] text-white dark:text-[#0B101B] text-xs font-semibold transition-colors disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                    >
+                      {osmResult.status === 'checking' ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>جاري الفحص...</span>
+                        </>
+                      ) : (
+                        <>
+                          <MapPin className="w-3.5 h-3.5" />
+                          <span>تحقق من العنوان الآن</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {osmResult.status === 'verified' && (
+                    <div className="space-y-3 pt-2 border-t border-zinc-200/80 dark:border-zinc-800">
+                      <div className="flex flex-wrap items-start justify-between gap-2 text-xs">
+                        <div className="flex items-start gap-2 text-emerald-700 dark:text-emerald-400">
+                          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                          <div className="space-y-0.5">
+                            <p className="font-semibold">{osmResult.message}</p>
+                            {osmResult.displayName && (
+                              <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                                {osmResult.displayName}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        {osmResult.osmUrl && (
+                          <a
+                            href={osmResult.osmUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1D3A72] dark:text-[#E6C08A] hover:underline shrink-0"
+                          >
+                            <span>فتح الخريطة</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
+
+                      {typeof osmResult.lat === 'number' && typeof osmResult.lon === 'number' && (
+                        <div className="w-full h-44 rounded-lg overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900">
+                          <iframe
+                            title="معاينة موقع التوصيل على خريطة OpenStreetMap"
+                            src={buildOsmEmbedUrl(osmResult.lat, osmResult.lon)}
+                            className="w-full h-full border-0"
+                            loading="lazy"
+                            referrerPolicy="no-referrer-when-downgrade"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {(osmResult.status === 'not_found' || osmResult.status === 'mismatch') && (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-red-200/80 dark:border-red-900/50 text-xs text-red-700 dark:text-red-400">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <p className="leading-relaxed font-medium">{osmResult.message}</p>
+                      </div>
+                      {matchedGovInRegions && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGovernorate(matchedGovInRegions.name);
+                            setOsmResult({ status: 'idle', message: '' });
+                            setVerifiedKey('');
+                            setErrorText('');
+                            showToast(`تم تعديل المحافظة إلى ${matchedGovInRegions.name}`);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          تغيير إلى {matchedGovInRegions.name}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {osmResult.status === 'unavailable' && (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-400 pt-2 border-t border-zinc-200/80 dark:border-zinc-800">
+                      {osmResult.message}
+                    </p>
+                  )}
+                </div>
+
+                {/* Courier Notes */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
-                    العنوان التفصيلي (الشارع، رقم العقار، الشقة، علامة مميزة) *
+                    ملاحظات للمندوب (اختياري)
                   </label>
-                  <textarea
-                    rows={3}
-                    required
+                  <input
+                    type="text"
                     maxLength={300}
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="مثال: مدينة نصر، شارع عباس العقاد، عمارة 14، الدور الثالث"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="مثال: الاتصال قبل الوصول بساعة أو وقت التواجد"
                     className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-zinc-100 border border-zinc-300 dark:border-zinc-700 rounded-lg text-sm placeholder:text-zinc-400 focus:outline-none focus:border-[#1D3A72] dark:focus:border-blue-500"
                   />
                 </div>
@@ -713,8 +1221,9 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                 </div>
 
                 {errorText && (
-                  <p className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg px-4 py-3">
-                    {errorText}
+                  <p className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 rounded-lg px-4 py-3 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{errorText}</span>
                   </p>
                 )}
 
@@ -725,21 +1234,22 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                     className="w-full py-3.5 bg-brown-cta text-white dark:text-[#0B101B] text-sm font-semibold rounded-lg hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:bg-zinc-300 dark:disabled:bg-zinc-700 dark:disabled:text-zinc-400 disabled:cursor-not-allowed transition-colors cursor-pointer"
                   >
                     {submitting
-                      ? 'جاري تأكيد الطلب...'
+                      ? 'جاري التحقق من العنوان وتأكيد الطلب...'
                       : `تأكيد الطلب الآن وحفظه في حسابي (${formatEGP(total)})`}
                   </button>
 
-                  <a
-                    href={guestWhatsAppCheckoutUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-2"
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleGuestWhatsAppClick()}
+                    data-href={guestWhatsAppCheckoutUrl}
+                    className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <MessageCircle className="w-4 h-4 shrink-0" />
                     <span>
                       إرسال الطلب مباشرة عبر واتساب بدون تسجيل ({formatEGP(total)})
                     </span>
-                  </a>
+                  </button>
                 </div>
               </form>
             </div>

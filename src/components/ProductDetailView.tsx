@@ -246,6 +246,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           <div className="lg:col-span-7 lg:sticky lg:top-28 space-y-6">
             <ProductGalleryCarousel
               imageUrl={product.imageUrl}
+              model3dUrl={product.model3dUrl}
               productName={product.name}
               material={product.material}
               selectedColor={selectedColor}
