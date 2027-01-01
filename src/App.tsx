@@ -35,15 +35,13 @@ const StorefrontShell: React.FC = () => {
     const params = new URLSearchParams(window.location.search);
     return window.location.hash === '#admin' || params.get('admin') === '1' ? 'admin' : 'store';
   });
-  const [showIntro, setShowIntro] = useState<boolean>(() => {
-    try {
-      const isAdminEntry =
-        window.location.hash === '#admin' ||
-        new URLSearchParams(window.location.search).get('admin') === '1';
-      return !isAdminEntry && !sessionStorage.getItem('new_shoes_intro_seen');
-    } catch {
-      return true;
-    }
+  // Intro replays on every full page load/refresh (no storage gate).
+  // Only admin deep-links skip it so the dashboard opens instantly.
+  const [introPhase, setIntroPhase] = useState<'playing' | 'leaving' | 'done'>(() => {
+    const isAdminEntry =
+      window.location.hash === '#admin' ||
+      new URLSearchParams(window.location.search).get('admin') === '1';
+    return isAdminEntry ? 'done' : 'playing';
   });
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<ShoeCategory | 'all'>('all');
@@ -214,23 +212,24 @@ const StorefrontShell: React.FC = () => {
   };
 
   useEffect(() => {
-    if (!showIntro) return;
+    if (introPhase === 'done') return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     window.scrollTo({ top: 0 });
     return () => {
       document.body.style.overflow = prevOverflow;
     };
-  }, [showIntro]);
+  }, [introPhase]);
 
+  // Smooth exit: play the CSS curtain-lift, then unmount after it ends.
   const handleIntroFinish = useCallback(() => {
-    setShowIntro(false);
-    try {
-      sessionStorage.setItem('new_shoes_intro_seen', '1');
-    } catch {
-      // session storage unavailable — intro simply replays next visit
-    }
+    setIntroPhase((prev) => (prev === 'playing' ? 'leaving' : prev));
   }, []);
+  useEffect(() => {
+    if (introPhase !== 'leaving') return;
+    const t = window.setTimeout(() => setIntroPhase('done'), 560);
+    return () => window.clearTimeout(t);
+  }, [introPhase]);
 
   const pageKey = activePage === 'product' ? `product-${selectedProductId || 'none'}` : activePage;
 
@@ -239,9 +238,11 @@ const StorefrontShell: React.FC = () => {
       dir="rtl"
       className="relative min-h-screen flex flex-col bg-brown-page text-[#0F172A] dark:text-zinc-100 transition-colors"
     >
-      <AnimatePresence>
-        {showIntro && <BrandIntro key="brand-intro" onFinish={handleIntroFinish} />}
-      </AnimatePresence>
+      {introPhase !== 'done' && (
+        <div key="brand-intro" className={introPhase === 'leaving' ? 'bi-leaving-wrap' : undefined} style={{ display: 'contents' }}>
+          <BrandIntro leaving={introPhase === 'leaving'} onFinish={handleIntroFinish} />
+        </div>
+      )}
       <AmbientGlassBackdrop />
 
       <div className="relative z-10 flex flex-col min-h-screen">
