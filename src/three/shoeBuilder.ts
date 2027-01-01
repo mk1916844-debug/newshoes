@@ -268,7 +268,7 @@ function createUpperTextures(
   maxAnisotropy: number,
   finish: ShoeFinishId
 ): { colorMap: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
-  const size = 512;
+  const size = 1024;
   const cCanvas = document.createElement('canvas');
   cCanvas.width = size;
   cCanvas.height = size;
@@ -460,7 +460,7 @@ function buildSculptedSlabGeometry(
   getTopY: (t: number) => number,
   widthScaleBottom: number,
   widthScaleTop: number,
-  ringPts = 64
+  ringPts = 96
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -548,8 +548,8 @@ function buildSculptedSlabGeometry(
  * Builds the watertight sculpted upper shell (left & right flanks joined cleanly over vamp/toe/heel)
  */
 function buildLastUpperGeometry(lp: LastProfile): THREE.BufferGeometry {
-  const tSegs = 60;
-  const vSegs = 18;
+  const tSegs = 120;
+  const vSegs = 40;
   const positions: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
@@ -605,8 +605,8 @@ function buildSurfacePatchGeometry(
   vMinFn: (u: number) => number,
   vMaxFn: (u: number) => number,
   proudOffset: number,
-  tSegs = 24,
-  vSegs = 8
+  tSegs = 48,
+  vSegs = 16
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -867,33 +867,43 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
       map: upperTextures.colorMap,
       bumpMap: upperTextures.bumpMap,
       bumpScale: finish === 'knit' ? 0.022 : 0.014,
-      roughness: 0.56,
-      metalness: 0.03,
-      sheen: 0.25,
-      sheenRoughness: 0.65,
-      clearcoat: 0.08,
-      clearcoatRoughness: 0.42,
+      roughness: 0.5,
+      metalness: 0.02,
+      sheen: 0.45,
+      sheenColor: new THREE.Color('#ffffff'),
+      sheenRoughness: 0.55,
+      clearcoat: 0.32,
+      clearcoatRoughness: 0.28,
+      envMapIntensity: 1.15,
+      specularIntensity: 1.0,
       side: THREE.DoubleSide,
     }),
     overlay: new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(colorway.overlayHex),
       bumpMap: upperTextures.bumpMap,
       bumpScale: 0.01,
-      roughness: 0.34,
-      metalness: 0.06,
-      clearcoat: 0.22,
-      clearcoatRoughness: 0.28,
+      roughness: 0.3,
+      metalness: 0.05,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.22,
+      envMapIntensity: 1.2,
       side: THREE.DoubleSide,
     }),
     midsole: new THREE.MeshStandardMaterial({
       color: new THREE.Color(colorway.midsoleHex),
-      roughness: 0.66,
-      metalness: 0.02,
+      roughness: 0.58,
+      metalness: 0.01,
+      bumpMap: upperTextures.bumpMap,
+      bumpScale: 0.006,
+      envMapIntensity: 0.85,
     }),
     outsole: new THREE.MeshStandardMaterial({
       color: new THREE.Color(colorway.outsoleHex),
-      roughness: 0.88,
-      metalness: 0.03,
+      roughness: 0.82,
+      metalness: 0.02,
+      bumpMap: upperTextures.bumpMap,
+      bumpScale: 0.01,
+      envMapIntensity: 0.7,
     }),
     accent: new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(colorway.accentHex),
@@ -905,8 +915,11 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
     }),
     lace: new THREE.MeshStandardMaterial({
       color: new THREE.Color(colorway.laceHex),
-      roughness: 0.9,
+      roughness: 0.85,
       metalness: 0.0,
+      bumpMap: upperTextures.bumpMap,
+      bumpScale: 0.008,
+      envMapIntensity: 0.6,
     }),
     lining: new THREE.MeshStandardMaterial({
       color: new THREE.Color(colorway.liningHex),
@@ -1119,7 +1132,7 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
     const hw = lastHalfWidth(t, lp.isClassic) * 1.018;
     weltPts.push(new THREE.Vector3(lastX(t, lp), pt.y, lastCenterZ(t) + Math.sin(a) * hw));
   }
-  const weltGeo = trackGeo(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(weltPts, true), 72, 0.012, 8, true));
+  const weltGeo = trackGeo(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(weltPts, true), 160, 0.011, 10, true));
   upperGroup.add(new THREE.Mesh(weltGeo, materials.stitch));
 
   // Surface-fitted Forefoot Toe-Box Mudguard Overlay (wraps tightly around nose)
@@ -1405,15 +1418,18 @@ export function buildProceduralShoe(options: BuildShoeOptions): BuiltShoeModel {
       materials.overlay.metalness = 0.06;
       materials.overlay.clearcoat = 0.2;
     } else {
-      // Smooth full-grain leather (default)
-      materials.upper.roughness = 0.48;
-      materials.upper.metalness = 0.04;
-      materials.upper.sheen = 0.2;
-      materials.upper.clearcoat = 0.22;
-      materials.upper.bumpScale = 0.013;
-      materials.overlay.roughness = 0.28;
-      materials.overlay.metalness = 0.08;
-      materials.overlay.clearcoat = 0.35;
+      // Smooth full-grain leather (default) — photo-grade semi-gloss like studio shots
+      materials.upper.roughness = 0.42;
+      materials.upper.metalness = 0.02;
+      materials.upper.sheen = 0.35;
+      materials.upper.clearcoat = 0.38;
+      materials.upper.clearcoatRoughness = 0.32;
+      materials.upper.bumpScale = 0.008;
+      materials.upper.envMapIntensity = 1.15;
+      materials.overlay.roughness = 0.26;
+      materials.overlay.metalness = 0.05;
+      materials.overlay.clearcoat = 0.5;
+      materials.overlay.envMapIntensity = 1.2;
     }
     materials.upper.needsUpdate = true;
     materials.overlay.needsUpdate = true;

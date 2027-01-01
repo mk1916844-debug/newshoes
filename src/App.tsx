@@ -3,6 +3,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { AccountOrdersView } from './components/AccountOrdersView';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AmbientGlassBackdrop } from './components/AmbientGlassBackdrop';
+import { BrandIntro } from './components/BrandIntro';
 import { CartDrawer } from './components/CartDrawer';
 import { CategoryShowcase } from './components/CategoryShowcase';
 import { CheckoutView } from './components/CheckoutView';
@@ -33,6 +34,16 @@ const StorefrontShell: React.FC = () => {
   const [activePage, setActivePage] = useState<ActivePage>(() => {
     const params = new URLSearchParams(window.location.search);
     return window.location.hash === '#admin' || params.get('admin') === '1' ? 'admin' : 'store';
+  });
+  const [showIntro, setShowIntro] = useState<boolean>(() => {
+    try {
+      const isAdminEntry =
+        window.location.hash === '#admin' ||
+        new URLSearchParams(window.location.search).get('admin') === '1';
+      return !isAdminEntry && !sessionStorage.getItem('new_shoes_intro_seen');
+    } catch {
+      return true;
+    }
   });
   const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<ShoeCategory | 'all'>('all');
@@ -202,6 +213,25 @@ const StorefrontShell: React.FC = () => {
     scrollToCatalog();
   };
 
+  useEffect(() => {
+    if (!showIntro) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.scrollTo({ top: 0 });
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [showIntro]);
+
+  const handleIntroFinish = useCallback(() => {
+    setShowIntro(false);
+    try {
+      sessionStorage.setItem('new_shoes_intro_seen', '1');
+    } catch {
+      // session storage unavailable — intro simply replays next visit
+    }
+  }, []);
+
   const pageKey = activePage === 'product' ? `product-${selectedProductId || 'none'}` : activePage;
 
   return (
@@ -209,6 +239,9 @@ const StorefrontShell: React.FC = () => {
       dir="rtl"
       className="relative min-h-screen flex flex-col bg-brown-page text-[#0F172A] dark:text-zinc-100 transition-colors"
     >
+      <AnimatePresence>
+        {showIntro && <BrandIntro key="brand-intro" onFinish={handleIntroFinish} />}
+      </AnimatePresence>
       <AmbientGlassBackdrop />
 
       <div className="relative z-10 flex flex-col min-h-screen">

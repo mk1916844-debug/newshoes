@@ -213,8 +213,8 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.86;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.toneMappingExposure = 1.08;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 3));
     renderer.setSize(width, height, false);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -226,7 +226,7 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     mount.innerHTML = '';
     mount.appendChild(renderer.domElement);
 
-    const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+    const maxAnisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy() || 1);
 
     const scene = new THREE.Scene();
     const isDarkInit = stateRef.current.theme === 'dark';
@@ -239,11 +239,11 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
     if ('environmentIntensity' in scene) {
-      (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.52;
+      (scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = 0.9;
     }
     pmremGenerator.dispose();
 
-    const camera = new THREE.PerspectiveCamera(32, width / height, 0.1, 40);
+    const camera = new THREE.PerspectiveCamera(28, width / height, 0.1, 40);
     camera.position.set(...CAMERA_PRESETS[0].position);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -261,17 +261,19 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
 
     // Balanced High-Contrast 3-Point Studio Lighting (sculpts real leather/mesh shadows)
     const hemiLight = new THREE.HemisphereLight(
-      0xdce6f5,
+      0xeaf1ff,
       0x182233,
-      0.52
+      0.75
     );
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff4e6, 1.55);
+    const keyLight = new THREE.DirectionalLight(0xfff1de, 2.2);
     keyLight.position.set(4.6, 5.4, 3.8);
     keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.width = 1024;
-    keyLight.shadow.mapSize.height = 1024;
+    keyLight.shadow.mapSize.width = isSoftwareGl ? 1024 : 2048;
+    keyLight.shadow.mapSize.height = isSoftwareGl ? 1024 : 2048;
+    keyLight.shadow.radius = 6;
+    keyLight.shadow.bias = -0.0002;
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 15;
     const d = 2.5;
@@ -283,18 +285,18 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x9bc0ff, 0.95);
+    const rimLight = new THREE.DirectionalLight(0xa8c8ff, 1.5);
     rimLight.position.set(-4.0, 2.8, -3.6);
     scene.add(rimLight);
 
-    const fillLight = new THREE.DirectionalLight(0xc9d7ee, 0.36);
+    const fillLight = new THREE.DirectionalLight(0xd6e4f8, 0.65);
     fillLight.position.set(-3.0, 1.8, 3.6);
     scene.add(fillLight);
 
     const rectLights: THREE.RectAreaLight[] = [];
     if (!isSoftwareGl) {
       RectAreaLightUniformsLib.init();
-      const topSoftbox = new THREE.RectAreaLight(0xfff7ec, 0.85, 4.6, 2.0);
+      const topSoftbox = new THREE.RectAreaLight(0xfff7ec, 1.6, 5.2, 2.4);
       topSoftbox.position.set(0.3, 4.2, 1.2);
       topSoftbox.lookAt(0, 0.5, 0);
       scene.add(topSoftbox);
@@ -736,7 +738,7 @@ export const Shoe3DStage: React.FC<Shoe3DStageProps> = ({
     ctx.plinthRimMat.color.setHex(0xd9b880);
     ctx.hemiLight.color.setHex(0xdce6f5);
     ctx.hemiLight.groundColor.setHex(0x182233);
-    ctx.hemiLight.intensity = 0.52;
+    ctx.hemiLight.intensity = 0.75;
     ctx.rimLight.color.setHex(0x9bc0ff);
     ctx.requestRender();
   }, [theme]);
