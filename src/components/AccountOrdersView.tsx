@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Bell,
   CheckCheck,
+  Cloud,
   Heart,
   Image as ImageIcon,
   LogIn,
@@ -61,6 +62,8 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
     markAllNotificationsAsRead,
     products,
     wishlist,
+    clearWishlist,
+    setWishlistOpen,
     settings,
     signInWithGoogle,
     logoutUser,
@@ -80,6 +83,7 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
   const [governorate, setGovernorate] = useState('القاهرة');
   const [address, setAddress] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
+  const [confirmClearWishlist, setConfirmClearWishlist] = useState(false);
 
   useEffect(() => {
     if (userProfile) {
@@ -278,7 +282,7 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
             }`}
           >
             <Heart className="w-4 h-4" />
-            <span>المفضلة ({wishlistProducts.length})</span>
+            <span>قائمة الرغبات ({wishlistProducts.length})</span>
           </button>
 
           {user && (
@@ -833,10 +837,101 @@ export const AccountOrdersView: React.FC<AccountOrdersViewProps> = ({ onSelectPr
 
         {/* Wishlist Tab */}
         {activeTab === 'wishlist' && (
-          <div>
+          <div className="space-y-5">
+            <div className="glass-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-red-500/10 dark:bg-red-400/15 flex items-center justify-center shrink-0">
+                  <Cloud
+                    className={`w-5 h-5 ${
+                      user
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-[#1D3A72] dark:text-[#E6C08A]'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <h2 className="font-display text-sm sm:text-base font-bold text-[#0F172A] dark:text-zinc-100">
+                    {user
+                      ? 'قائمة رغباتك محفوظة ومتزامنة سحابياً'
+                      : 'قائمة رغباتك محفوظة مؤقتاً على هذا الجهاز'}
+                  </h2>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    {user
+                      ? 'تُحفظ تلقائياً في حسابك ويمكنك الوصول إليها من أي جهاز في أي وقت.'
+                      : 'سجّل الدخول بحساب جوجل لحفظ القائمة سحابياً ومزامنتها تلقائياً على جميع أجهزتك.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {!user && (
+                  <button
+                    type="button"
+                    onClick={() => void signInWithGoogle()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-brown-cta text-white dark:text-[#0B101B] text-xs font-semibold cursor-pointer"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>مزامنة بحساب جوجل</span>
+                  </button>
+                )}
+
+                {wishlistProducts.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setWishlistOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-white/60 dark:hover:bg-zinc-800/70 transition-colors cursor-pointer"
+                    >
+                      <Heart className="w-3.5 h-3.5 text-red-500 fill-red-500" />
+                      <span>إضافة سريعة للسلة</span>
+                    </button>
+
+                    {confirmClearWishlist ? (
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void clearWishlist();
+                            setConfirmClearWishlist(false);
+                          }}
+                          className="px-3 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 transition-colors cursor-pointer"
+                        >
+                          تأكيد الإفراغ
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearWishlist(false)}
+                          className="px-2.5 py-2 rounded-lg text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+                        >
+                          إلغاء
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearWishlist(true)}
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>إفراغ القائمة</span>
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+
             {wishlistProducts.length === 0 ? (
-              <div className="glass-card rounded-2xl p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
-                لم تضف أي أحذية إلى المفضلة بعد.
+              <div className="glass-card rounded-2xl p-10 text-center space-y-2">
+                <div className="w-12 h-12 mx-auto rounded-2xl bg-red-500/10 flex items-center justify-center mb-2">
+                  <Heart className="w-6 h-6 text-red-500" />
+                </div>
+                <p className="font-display font-bold text-[#0F172A] dark:text-zinc-100">
+                  قائمة الرغبات فارغة حالياً
+                </p>
+                <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                  اضغط على أيقونة القلب على أي حذاء يعجبك لحفظه هنا والعودة إليه لاحقاً بسهولة.
+                </p>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">

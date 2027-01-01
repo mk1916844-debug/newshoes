@@ -389,13 +389,42 @@ export async function updateUserProfile(
   if (updates.phone !== undefined) clean.phone = clampString(updates.phone, 30);
   if (updates.governorate !== undefined) clean.governorate = clampString(updates.governorate, 60);
   if (updates.address !== undefined) clean.address = clampString(updates.address, 300);
-  if (updates.wishlist !== undefined) clean.wishlist = updates.wishlist.slice(0, 50);
+  if (updates.wishlist !== undefined) {
+    clean.wishlist = Array.from(
+      new Set(updates.wishlist.map((id) => clampString(id, 128)).filter(Boolean))
+    ).slice(0, 50);
+  }
 
   try {
     await updateDoc(doc(db, 'users', uid), clean);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+export function subscribeUserProfile(
+  uid: string,
+  onData: (profile: UserProfile | null) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const path = `users/${uid}`;
+  return onSnapshot(
+    doc(db, 'users', uid),
+    (snap) => {
+      if (snap.exists()) {
+        onData(snap.data() as UserProfile);
+      } else {
+        onData(null);
+      }
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        handleFirestoreError(error, OperationType.GET, path);
+      }
+    }
+  );
 }
 
 export async function createOrder(

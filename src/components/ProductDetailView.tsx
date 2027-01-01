@@ -41,6 +41,7 @@ interface ProductDetailViewProps {
   onClearRecentlyViewed?: () => void;
   onBrowseCategory?: (category: ShoeCategory) => void;
   onOpenSizeGuide: () => void;
+  onOpenShowroom3D?: (productId?: string) => void;
 }
 
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
@@ -54,10 +55,12 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   onClearRecentlyViewed,
   onBrowseCategory,
   onOpenSizeGuide,
+  onOpenShowroom3D,
 }) => {
   const {
     products,
     settings,
+    theme,
     user,
     userProfile,
     signInWithGoogle,
@@ -246,6 +249,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               productName={product.name}
               material={product.material}
               selectedColor={selectedColor}
+              category={product.category}
+              theme={theme}
+              onOpenShowroom3D={onOpenShowroom3D ? () => onOpenShowroom3D(product.id) : undefined}
               stageRef={productImageRef}
             />
 

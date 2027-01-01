@@ -16,10 +16,12 @@ import { ProductDetailView } from './components/ProductDetailView';
 import { ProductQuickViewModal } from './components/ProductQuickViewModal';
 import { QuickHelpFab } from './components/QuickHelpFab';
 import { RecentlyViewedSection } from './components/RecentlyViewedSection';
+import { Showroom3DModal } from './components/Showroom3DModal';
 import { SizeGuideModal } from './components/SizeGuideModal';
 import { StoreFooter } from './components/StoreFooter';
 import { StoreSearchBar } from './components/StoreSearchBar';
 import { ToastContainer } from './components/ToastContainer';
+import { WishlistDrawer } from './components/WishlistDrawer';
 import { StoreProvider, useStore } from './context/StoreContext';
 import type { Coupon, Product, ShoeCategory } from './types/store';
 
@@ -36,6 +38,10 @@ const StorefrontShell: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<ShoeCategory | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
+  const [showroom3D, setShowroom3D] = useState<{ open: boolean; productId?: string | null }>({
+    open: false,
+    productId: null,
+  });
   const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -211,6 +217,7 @@ const StorefrontShell: React.FC = () => {
         onNavigate={handleNavigate}
         onScrollToCatalog={scrollToCatalog}
         onOpenSizeGuide={() => setSizeGuideOpen(true)}
+        onOpenShowroom3D={() => setShowroom3D({ open: true, productId: selectedProductId })}
         onSelectProductById={(productId) => {
           const found = products.find((p) => p.id === productId);
           if (found) {
@@ -241,6 +248,7 @@ const StorefrontShell: React.FC = () => {
                 <HeroSection
                   onShopNow={scrollToCatalog}
                   onOpenSizeGuide={() => setSizeGuideOpen(true)}
+                  onOpenShowroom3D={(productId) => setShowroom3D({ open: true, productId })}
                 />
                 <CategoryShowcase
                   selectedCategory={selectedCategory}
@@ -290,6 +298,7 @@ const StorefrontShell: React.FC = () => {
                     scrollToCatalog();
                   }}
                   onOpenSizeGuide={() => setSizeGuideOpen(true)}
+                  onOpenShowroom3D={(productId) => setShowroom3D({ open: true, productId })}
                 />
               </>
             )}
@@ -336,7 +345,22 @@ const StorefrontShell: React.FC = () => {
         onProceedToCheckout={() => handleNavigate('checkout')}
       />
 
+      <WishlistDrawer
+        onSelectProduct={handleSelectProduct}
+        onBrowseCatalog={() => {
+          handleNavigate('store');
+          scrollToCatalog();
+        }}
+      />
+
       <SizeGuideModal open={sizeGuideOpen} onClose={() => setSizeGuideOpen(false)} />
+
+      <Showroom3DModal
+        open={showroom3D.open}
+        initialProductId={showroom3D.productId}
+        onClose={() => setShowroom3D({ open: false, productId: null })}
+        onSelectProduct={handleSelectProduct}
+      />
 
       <ProductQuickViewModal
         product={quickViewProduct}

@@ -13,6 +13,7 @@ import {
   subscribeUserNotifications,
   subscribeUserOrders,
   subscribeUserPriceAlerts,
+  subscribeUserProfile,
   updateUserProfile,
 } from '../services/storeService';
 import type {
@@ -87,11 +88,15 @@ interface StoreContextValue {
   flyingItems: FlyingCartItem[];
   cartBumpKey: number;
   wishlist: string[];
+  wishlistOpen: boolean;
+  setWishlistOpen: (open: boolean) => void;
+  wishlistBumpKey: number;
   addToCart: (item: CartItem, options?: AddToCartOptions) => void;
   updateCartQty: (productId: string, size: string, color: string, delta: number) => void;
   removeFromCart: (productId: string, size: string, color: string) => void;
   clearCart: () => void;
   toggleWishlist: (productId: string) => Promise<void>;
+  clearWishlist: () => Promise<void>;
   signInWithGoogle: () => Promise<User | null>;
   logoutUser: () => Promise<void>;
   refreshUserProfile: () => Promise<void>;
@@ -130,6 +135,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [productsLoading, setProductsLoading] = useState(true);
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
   const [cartOpen, setCartOpen] = useState(false);
+  const [wishlistOpen, setWishlistOpen] = useState(false);
+  const [wishlistBumpKey, setWishlistBumpKey] = useState(0);
   const [flyingItems, setFlyingItems] = useState<FlyingCartItem[]>([]);
   const [cartBumpKey, setCartBumpKey] = useState(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -202,15 +209,63 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Admin portal token is held strictly in React state memory (SPA navigation preserves it)
 
-  // Firebase Auth listener
+  // Firebase Auth listener + Guest-to-Firebase Wishlist Merge + Live Profile Sync
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+    let unsubProfile: (() => void) | null = null;
+    const unsubAuth = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (unsubProfile) {
+        unsubProfile();
+        unsubProfile = null;
+      }
       setUser(firebaseUser);
       setAuthReady(true);
       if (firebaseUser) {
         try {
           const profile = await ensureUserProfile(firebaseUser);
-          setUserProfile(profile);
+          let guestIds: string[] = [];
+          try {
+            const rawLocal = localStorage.getItem(WISHLIST_STORAGE_KEY);
+            if (rawLocal) {
+              const parsed = JSON.parse(rawLocal);
+              if (Array.isArray(parsed)) {
+                guestIds = parsed.filter((id): id is string => typeof id === 'string' && id.length > 0);
+              }
+            }
+          } catch {
+            // Ignore storage read errors
+          }
+
+          const existingCloud = Array.isArray(profile.wishlist) ? profile.wishlist : [];
+          const newToCloud = guestIds.filter((id) => !existingCloud.includes(id));
+
+          if (newToCloud.length > 0) {
+            const merged = Array.from(new Set([...existingCloud, ...newToCloud])).slice(0, 50);
+            setUserProfile({ ...profile, wishlist: merged });
+            try {
+              await updateUserProfile(firebaseUser.uid, { wishlist: merged });
+              setLocalWishlist([]);
+              showToast(`تمت مزامنة ${newToCloud.length} من أحذيتك المفضلة مع حسابك في Firebase`, 'info');
+            } catch (mergeErr) {
+              console.error('Failed to merge local wishlist:', mergeErr);
+            }
+          } else {
+            setUserProfile(profile);
+            if (guestIds.length > 0) {
+              setLocalWishlist([]);
+            }
+          }
+
+          unsubProfile = subscribeUserProfile(
+            firebaseUser.uid,
+            (liveProfile) => {
+              if (liveProfile) {
+                setUserProfile(liveProfile);
+              }
+            },
+            (err) => {
+              console.error('User profile live sync error:', err);
+            }
+          );
         } catch (err) {
           console.error('Failed to sync user profile:', err);
         }
@@ -218,8 +273,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setUserProfile(null);
       }
     });
-    return () => unsub();
-  }, []);
+    return () => {
+      if (unsubProfile) unsubProfile();
+      unsubAuth();
+    };
+  }, [showToast]);
 
   // Live published products listener
   useEffect(() => {
@@ -525,22 +583,60 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const toggleWishlist = useCallback(
     async (productId: string) => {
       const exists = wishlist.includes(productId);
-      const next = exists ? wishlist.filter((id) => id !== productId) : [...wishlist, productId];
+      if (!exists && wishlist.length >= 50) {
+        showToast('وصلت للحد الأقصى لقائمة الرغبات (50 منتجاً). أزل منتجاً لإضافة غيره.', 'info');
+        return;
+      }
+      const next = exists ? wishlist.filter((id) => id !== productId) : [productId, ...wishlist].slice(0, 50);
+      if (!exists) {
+        setWishlistBumpKey((prev) => prev + 1);
+      }
+
       if (user && userProfile) {
+        const previousWishlist = userProfile.wishlist;
         setUserProfile({ ...userProfile, wishlist: next });
         try {
           await updateUserProfile(user.uid, { wishlist: next });
-          showToast(exists ? 'تمت الإزالة من المفضلة' : 'تم الحفظ في المفضلة', 'info');
+          showToast(
+            exists
+              ? 'تمت الإزالة من قائمة الرغبات'
+              : 'تم الحفظ في قائمة الرغبات ومزامنتها بحسابك',
+            exists ? 'info' : 'success'
+          );
         } catch {
-          showToast('تعذر تحديث المفضلة حالياً', 'error');
+          setUserProfile({ ...userProfile, wishlist: previousWishlist });
+          showToast('تعذر تحديث قائمة الرغبات حالياً', 'error');
         }
       } else {
         setLocalWishlist(next);
-        showToast(exists ? 'تمت الإزالة من المفضلة' : 'تم الحفظ في المفضلة', 'info');
+        showToast(
+          exists
+            ? 'تمت الإزالة من قائمة الرغبات'
+            : 'تم الحفظ في قائمة الرغبات — سجّل دخولك لحفظها على كل أجهزتك',
+          exists ? 'info' : 'success'
+        );
       }
     },
     [user, userProfile, wishlist, showToast]
   );
+
+  const clearWishlist = useCallback(async () => {
+    if (wishlist.length === 0) return;
+    if (user && userProfile) {
+      const previousWishlist = userProfile.wishlist;
+      setUserProfile({ ...userProfile, wishlist: [] });
+      try {
+        await updateUserProfile(user.uid, { wishlist: [] });
+        showToast('تم إفراغ قائمة الرغبات بنجاح', 'info');
+      } catch {
+        setUserProfile({ ...userProfile, wishlist: previousWishlist });
+        showToast('تعذر إفراغ قائمة الرغبات حالياً', 'error');
+      }
+    } else {
+      setLocalWishlist([]);
+      showToast('تم إفراغ قائمة الرغبات', 'info');
+    }
+  }, [user, userProfile, wishlist.length, showToast]);
 
   const signInWithGoogle = useCallback(async (): Promise<User | null> => {
     try {
@@ -689,11 +785,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     flyingItems,
     cartBumpKey,
     wishlist,
+    wishlistOpen,
+    setWishlistOpen,
+    wishlistBumpKey,
     addToCart,
     updateCartQty,
     removeFromCart,
     clearCart,
     toggleWishlist,
+    clearWishlist,
     signInWithGoogle,
     logoutUser,
     refreshUserProfile,

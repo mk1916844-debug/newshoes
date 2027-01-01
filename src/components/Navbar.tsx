@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useScroll } from 'motion/react';
-import { Bell, CheckCheck, Mail, Moon, ShoppingBag, Sun, X } from 'lucide-react';
+import { Bell, CheckCheck, Heart, Mail, Moon, ShoppingBag, Sun, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { formatArabicDate } from '../services/storeService';
 
@@ -11,6 +11,7 @@ interface NavbarProps {
   onNavigate: (page: ActivePage) => void;
   onScrollToCatalog: () => void;
   onOpenSizeGuide: () => void;
+  onOpenShowroom3D: () => void;
   onSelectProductById?: (productId: string) => void;
 }
 
@@ -19,6 +20,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onNavigate,
   onScrollToCatalog,
   onOpenSizeGuide,
+  onOpenShowroom3D,
   onSelectProductById,
 }) => {
   const {
@@ -33,6 +35,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     theme,
     toggleTheme,
     cartBumpKey,
+    wishlist,
+    setWishlistOpen,
+    wishlistBumpKey,
   } = useStore();
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -118,6 +123,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                   className="absolute bottom-0 inset-x-0 h-0.5 bg-[#142B57] dark:bg-[#E6C08A] rounded-full"
                 />
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenShowroom3D}
+              className="whitespace-nowrap shrink-0 py-1.5 text-[#1D3A72] dark:text-[#E6C08A] font-semibold hover:opacity-80 transition-opacity cursor-pointer"
+            >
+              استوديو 3D
             </button>
 
             <button
@@ -264,6 +277,52 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </AnimatePresence>
               </div>
             )}
+
+            <div className="relative shrink-0">
+              {wishlistBumpKey > 0 && (
+                <motion.span
+                  key={`wish-ripple-${wishlistBumpKey}`}
+                  aria-hidden="true"
+                  initial={{ scale: 0.85, opacity: 0.7 }}
+                  animate={{ scale: 1.55, opacity: 0 }}
+                  transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                  className="pointer-events-none absolute inset-0 rounded-xl border-2 border-red-500/80 dark:border-red-400/80"
+                />
+              )}
+              <motion.button
+                id="navbar-wishlist-button"
+                key={`wish-btn-${wishlistBumpKey}`}
+                type="button"
+                initial={wishlistBumpKey > 0 ? { scale: 1.22 } : false}
+                animate={{ scale: 1 }}
+                transition={{ type: 'spring', stiffness: 480, damping: 16 }}
+                whileHover={{ scale: 1.07, y: -1 }}
+                whileTap={{ scale: 0.92 }}
+                onClick={() => setWishlistOpen(true)}
+                aria-label="قائمة الرغبات"
+                title="قائمة الرغبات"
+                className="relative w-9 h-9 inline-flex items-center justify-center rounded-xl glass-chip text-zinc-700 dark:text-zinc-200 hover:brightness-105 transition-all cursor-pointer shrink-0"
+              >
+                <Heart
+                  className={`w-4 h-4 transition-colors ${
+                    wishlist.length > 0
+                      ? 'fill-red-500 text-red-500'
+                      : 'text-zinc-700 dark:text-zinc-200'
+                  }`}
+                />
+                {wishlist.length > 0 && (
+                  <motion.span
+                    key={wishlist.length}
+                    initial={{ scale: 1.45 }}
+                    animate={{ scale: 1 }}
+                    transition={{ type: 'spring', stiffness: 520, damping: 16 }}
+                    className="absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold font-mono-num flex items-center justify-center shadow-sm"
+                  >
+                    {wishlist.length > 99 ? '99+' : wishlist.length}
+                  </motion.span>
+                )}
+              </motion.button>
+            </div>
 
             <motion.button
               type="button"

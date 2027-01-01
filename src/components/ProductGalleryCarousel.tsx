@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useMotionValue, useSpring } from 'motion/react';
 import {
+  Box,
   ChevronLeft,
   ChevronRight,
+  Image as ImageIcon,
   Maximize2,
   Pause,
   Play,
@@ -11,6 +13,8 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import type { ShoeCategory } from '../types/store';
+import { Shoe3DStage } from './Shoe3DStage';
 import { ShoeImage } from './ShoeImage';
 
 export interface GalleryAngleSlide {
@@ -33,6 +37,9 @@ interface ProductGalleryCarouselProps {
   productName: string;
   material?: string;
   selectedColor?: string;
+  category?: ShoeCategory;
+  theme?: 'light' | 'dark';
+  onOpenShowroom3D?: () => void;
   /** Forwarded ref to the active visual frame for Fly-to-Cart animation origin */
   stageRef?: React.RefObject<HTMLDivElement | null>;
 }
@@ -46,8 +53,12 @@ export const ProductGalleryCarousel: React.FC<ProductGalleryCarouselProps> = ({
   productName,
   material,
   selectedColor,
+  category = 'sneakers',
+  theme = 'light',
+  onOpenShowroom3D,
   stageRef,
 }) => {
+  const [viewMode, setViewMode] = useState<'photos' | '3d'>('photos');
   const [activeIndex, setActiveIndex] = useState(0);
   const [isAutoPlay, setIsAutoPlay] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
@@ -374,82 +385,117 @@ export const ProductGalleryCarousel: React.FC<ProductGalleryCarouselProps> = ({
     <div className="space-y-4">
       {/* Main 3D Perspective Carousel Stage */}
       <div className="glass-card rounded-2xl p-3 sm:p-4 space-y-3.5">
-        {/* Clean Unboxed Header Row */}
+        {/* Clean Unboxed Header Row with Real 3D WebGL Mode Switcher */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400 min-w-0">
-            <span className="font-semibold text-[#0F172A] dark:text-zinc-100 whitespace-nowrap">
-              معرض 3D تفاعلي
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="truncate">{activeSlide.label}</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono-num text-[#1D3A72] dark:text-[#E6C08A] font-semibold whitespace-nowrap">
-              {activeSlide.angleDeg}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-white/75 dark:bg-[#0D1526]/85 border border-[#1D3A72]/14 dark:border-[#E6C08A]/20">
             <button
               type="button"
-              onClick={() => setIsAutoPlay((prev) => !prev)}
-              disabled={prefersReducedMotion}
-              title={isAutoPlay ? 'إيقاف العرض التلقائي' : 'تشغيل التدوير التلقائي للزوايا'}
-              aria-label={isAutoPlay ? 'إيقاف العرض التلقائي' : 'تشغيل التدوير التلقائي للزوايا'}
-              className={`h-8 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 ${
-                isAutoPlay
+              onClick={() => setViewMode('photos')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'photos'
                   ? 'bg-[#1D3A72] text-white dark:bg-[#E6C08A] dark:text-[#0B101B]'
-                  : 'glass-chip text-[#0F172A] dark:text-zinc-200 hover:border-[#1D3A72] dark:hover:border-[#E6C08A]'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-white'
               }`}
             >
-              {isAutoPlay ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{isAutoPlay ? 'إيقاف' : 'تدوير 3D'}</span>
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>صور الاستوديو</span>
             </button>
-
             <button
               type="button"
-              onClick={() => {
-                setIsZoomed((prev) => {
-                  const next = !prev;
-                  if (!next) {
-                    rawPanX.set(0);
-                    rawPanY.set(0);
-                  }
-                  return next;
-                });
-              }}
-              title={isZoomed ? 'إلغاء التكبير' : 'تكبير لفحص الخامة'}
-              aria-label={isZoomed ? 'إلغاء التكبير' : 'تكبير لفحص الخامة'}
-              className={`h-8 w-8 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                isZoomed
+              onClick={() => setViewMode('3d')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === '3d'
                   ? 'bg-[#1D3A72] text-white dark:bg-[#E6C08A] dark:text-[#0B101B]'
-                  : 'glass-chip text-[#0F172A] dark:text-zinc-200 hover:border-[#1D3A72] dark:hover:border-[#E6C08A]'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-[#0F172A] dark:hover:text-white'
               }`}
             >
-              {isZoomed ? <ZoomOut className="w-4 h-4" /> : <ZoomIn className="w-4 h-4" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleResetView}
-              title="إعادة ضبط الزاوية"
-              aria-label="إعادة ضبط الزاوية"
-              className="h-8 w-8 rounded-lg glass-chip text-[#0F172A] dark:text-zinc-200 hover:border-[#1D3A72] dark:hover:border-[#E6C08A] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsLightboxOpen(true)}
-              title="عرض بملء الشاشة"
-              aria-label="عرض بملء الشاشة"
-              className="h-8 w-8 rounded-lg glass-chip text-[#0F172A] dark:text-zinc-200 hover:border-[#1D3A72] dark:hover:border-[#E6C08A] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
+              <Box className="w-3.5 h-3.5" />
+              <span>عرض 3D تفاعلي</span>
             </button>
           </div>
+
+          {viewMode === 'photos' ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setIsAutoPlay((prev) => !prev)}
+                disabled={prefersReducedMotion}
+                title={isAutoPlay ? 'إيقاف العرض التلقائي' : 'تشغيل التدوير التلقائي للزوايا'}
+                aria-label={isAutoPlay ? 'إيقاف العرض التلقائي' : 'تشغيل التدوير التلقائي للزوايا'}
+                className={`h-8 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 ${
+                  isAutoPlay
+                    ? 'bg-[#1D3A72] text-white dark:bg-[#E6C08A] dark:text-[#0B101B]'
+                    : 'glass-chip text-[#0F172A] dark:text-zinc-200 hover:border-[#1D3A72] dark:hover:border-[#E6C08A]'
+                }`}
+              >
+                {isAutoPlay ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">{isAutoPlay ? 'إيقاف' : 'تدوير'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsZoomed((prev) => {
+                    const next = !prev;
+                    if (!next) {
+                      rawPanX.set(0);
+                      rawPanY.set(0);
+                    }
+                    return next;
+                  });
+                }}
+                title={isZoomed ? 'إلغاء التكبير' : 'تكبير لفحص الخامة'}
+                aria-label={isZoomed ? 'إلغاء التكبير' : 'تكبير لفحص الخامة'}
+                className={`h-8 w-8 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                  isZoomed
+                    ? 'bg-[#1D3A72] text-white dark:bg-[#E6C08A] dark:text-[#0B101B]'
+                    : 'glass-chip text-[#0F172A] dark:text-zinc-200 hover:border-[#1D3A72] dark:hover:border-[#E6C08A]'
+                }`}
+              >
+                {isZoomed ? <ZoomOut className="w-4 h-4" /> : <ZoomIn className="w-4 h-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleResetView}
+                title="إعادة ضبط الزاوية"
+                aria-label="إعادة ضبط الزاوية"
+                className="h-8 w-8 rounded-lg glass-chip text-[#0F172A] dark:text-zinc-200 hover:border-[#1D3A72] dark:hover:border-[#E6C08A] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsLightboxOpen(true)}
+                title="عرض بملء الشاشة"
+                aria-label="عرض بملء الشاشة"
+                className="h-8 w-8 rounded-lg glass-chip text-[#0F172A] dark:text-zinc-200 hover:border-[#1D3A72] dark:hover:border-[#E6C08A] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <span className="text-[11px] text-zinc-600 dark:text-zinc-400">
+              اسحب لتدوير المجسم 360° · فكّك الطبقات من الأسفل
+            </span>
+          )}
         </div>
 
+        {viewMode === '3d' ? (
+          <div ref={stageRef}>
+            <Shoe3DStage
+              category={category}
+              colorLabel={selectedColor}
+              title={productName}
+              subtitle={material ? `خامة: ${material}` : undefined}
+              theme={theme}
+              variant="pdp"
+              onOpenShowroom={onOpenShowroom3D}
+            />
+          </div>
+        ) : (
+          <>
         {/* 3D Spatial Viewport */}
         <div
           ref={stageContainerRef}
@@ -664,6 +710,8 @@ export const ProductGalleryCarousel: React.FC<ProductGalleryCarouselProps> = ({
             </span>
           )}
         </div>
+          </>
+        )}
       </div>
 
       {/* Fullscreen 3D Lightbox Modal */}
